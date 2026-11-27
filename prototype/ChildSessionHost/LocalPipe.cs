@@ -15,7 +15,10 @@ internal static class LocalPipe
     {
         using var identity = WindowsIdentity.GetCurrent();
         var sid = identity.User?.Value ?? throw new InvalidOperationException("Could not determine the Windows user SID.");
-        if (!ConvertStringSecurityDescriptorToSecurityDescriptor($"O:{sid}D:P(A;;GA;;;{sid})", 1,
+        // Allow a Medium-integrity child-session bridge of the exact same user SID to
+        // connect even when the parent Harness/broker runs elevated (High integrity),
+        // while keeping Low/Untrusted integrity and all other users blocked.
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor($"O:{sid}D:P(A;;GA;;;{sid})S:(ML;;NW;;;ME)", 1,
                 out var descriptor, IntPtr.Zero))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         try

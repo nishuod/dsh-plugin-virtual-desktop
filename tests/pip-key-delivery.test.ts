@@ -13,6 +13,6 @@ test('PiP admits background enter, esc and ctrl-letter plus double click',()=>{
 test('PiP key whitelist rejects shell shortcuts and unlisted combinations',()=>{
   for(const action of [
     {key:'f4',modifiers:['alt']},{key:'tab',modifiers:['alt']},{key:'escape',modifiers:['ctrl']},
-    {key:'a',modifiers:['ctrl','shift']},{key:'f5',modifiers:['ctrl']},{key:'a',modifiers:[]},
+    {key:'f4',modifiers:['ctrl','shift']},{key:'f5',modifiers:['ctrl']},{key:'a',modifiers:[]},
   ]) assert.throws(()=>childDelivery(actionSchema.parse({x:1,y:1,type:'key',...action})))
 })

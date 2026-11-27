@@ -16,10 +16,11 @@ export const actionSchema = z.discriminatedUnion('type', [
 ])
 export type DesktopAction = z.infer<typeof actionSchema>
 export type DesktopBackend = 'windows-attended' | 'windows-child-session'
-export interface ChildLaunchReceipt { operationId: string; path: string; pid: number; outcome: 'started'; message: string }
+export interface ChildLaunchReceipt { operationId: string; path: string; pid: number; outcome: 'started'; message: string; args?: string[] }
 export interface DesktopWindow {
   id: string; title: string; app: string; pid: number
   imagePath?: string; windowClass?: string; responsive?: boolean
+  hasOwner?: boolean; isToolWindow?: boolean; enabled?: boolean; zOrder?: number
   x: number; y: number; width: number; height: number
 }
 const frameScaleSchema = z.strictObject({
@@ -36,7 +37,7 @@ export type BboxEvidence = z.infer<typeof bboxEvidenceSchema>
 const suggestedTargetSchema = z.discriminatedUnion('basis', [
   z.strictObject({...targetBounds,id:z.string().max(80),name:z.string().max(512),controlType:z.string().max(80),basis:z.literal('uia-bounds'),
     stable:z.boolean().optional(),bboxEvidence:bboxEvidenceSchema.optional()}),
-  z.strictObject({...targetBounds,id:z.string().regex(/^visual-\d+(?:\.icon-[0-2])?$/).max(80),name:z.literal(''),controlType:z.literal('region'),basis:z.literal('visual'),confidence:z.number().min(0).max(1),shadowedBy:z.string().max(80).optional(),
+  z.strictObject({...targetBounds,id:z.string().regex(/^visual-\d+(?:\.icon-[0-2])?$/).max(80),name:z.literal(''),controlType:z.literal('region'),basis:z.literal('visual'),stable:z.literal(true),confidence:z.number().min(0).max(1),shadowedBy:z.string().max(80).optional(),
     parent:z.string().regex(/^visual-\d+$/).max(80).optional(),
   }).refine(target => target.id.includes('.icon-')
     ? target.parent === target.id.split('.icon-')[0]
@@ -44,7 +45,7 @@ const suggestedTargetSchema = z.discriminatedUnion('basis', [
 ])
 
 export interface FrameAccessibility {
-  status: 'available' | 'limited' | 'unavailable'
+  status: 'available' | 'limited' | 'unavailable' | 'omitted'
   scope: 'window'
   unnamedButtons?: number
   treeTruncated: boolean
@@ -53,14 +54,14 @@ export interface FrameAccessibility {
   visualCandidates?: {elapsedMs:number;truncated:boolean;reason?:string;clientArea?:{x:number;y:number;width:number;height:number}}
 }
 const frameAccessibilitySchema: z.ZodType<FrameAccessibility> = z.strictObject({
-  status: z.enum(['available', 'limited', 'unavailable']), scope: z.literal('window'),
+  status: z.enum(['available', 'limited', 'unavailable', 'omitted']), scope: z.literal('window'),
   unnamedButtons: z.int().nonnegative().optional(), treeTruncated: z.boolean(), guidance: z.string().max(512),
   suggestedTargets:z.array(suggestedTargetSchema).max(72).optional(),
   visualCandidates:z.strictObject({elapsedMs:z.number().nonnegative(),truncated:z.boolean(),reason:z.string().max(80).optional(),clientArea:cropSchema.optional()}).optional(),
 })
 
 export interface DesktopFrame {
-  id: string; windowId: string; epoch: number; capturedAt: number
+  id: string; windowId: string | null; epoch: number; capturedAt: number
   width: number; height: number; mimeType: 'image/jpeg'; data: string
   source: 'window' | 'desktop'; tree: string
   valueCheck?: 'match' | 'mismatch' | 'unavailable'
@@ -92,6 +93,35 @@ export function windowFailure(error: unknown): WindowFailure | undefined {
   return result.success ? result.data : undefined
 }
 export const restoreWindowSchema = z.strictObject({ windowId: z.uuid(), pid: z.int().positive(), expectedEpoch: z.int().nonnegative() })
+export const windowControlActionSchema = z.enum(['activate', 'close', 'dismiss_dialog'])
+export type WindowControlAction = z.infer<typeof windowControlActionSchema>
+export const windowControlRequestSchema = z.strictObject({
+  action: windowControlActionSchema,
+  windowId: z.uuid().optional(),
+  operationId: z.uuid(),
+  expectedEpoch: z.int().nonnegative(),
+})
+export type WindowControlRequest = z.infer<typeof windowControlRequestSchema>
+export const windowControlResultSchema = z.strictObject({
+  operationId: z.uuid(),
+  action: windowControlActionSchema,
+  outcome: z.enum(['activated', 'closed', 'close-requested', 'no-dialog']),
+  windowId: z.uuid().optional(),
+  pid: z.int().positive().optional(),
+  title: z.string().max(512).optional(),
+  closed: z.boolean().optional(),
+  message: z.string().max(1000),
+  state: z.lazy(() => runtimeStateSchema.extend({
+    backend: z.enum(['windows-attended', 'windows-child-session']),
+    isolated: z.boolean(),
+    connectionId: z.uuid().optional(),
+    parentSessionId: z.int().positive().optional(),
+    childSessionId: z.int().positive().optional(),
+    pipDisplay: pipDisplaySchema.optional(),
+  })),
+  nextTool: z.string().max(100).optional(),
+})
+export type WindowControlResult = z.infer<typeof windowControlResultSchema>
 export interface WindowDiscovery {
   sdkSelection?: SdkSelection
   sampledAt: number
@@ -147,6 +177,36 @@ export const pipDisplaySchema = z.strictObject({
 })
 export type PipDisplay = z.infer<typeof pipDisplaySchema>
 
+const utf8Encoder = new TextEncoder()
+export const MAX_CLIPBOARD_BYTES = 2 * 1024 * 1024
+export const clipboardOpSchema = z.enum(['read', 'write'])
+export type ClipboardOp = z.infer<typeof clipboardOpSchema>
+export const clipboardRequestSchema = z.discriminatedUnion('op', [
+  z.strictObject({
+    op: z.literal('read'),
+    operationId: z.uuid(),
+    expectedEpoch: z.int().nonnegative(),
+  }),
+  z.strictObject({
+    op: z.literal('write'),
+    text: z.string().refine(value => utf8Encoder.encode(value).byteLength <= MAX_CLIPBOARD_BYTES, '剪贴板写入内容超过 2 MiB 纯文本上限'),
+    operationId: z.uuid(),
+    expectedEpoch: z.int().nonnegative(),
+  }),
+])
+export type ClipboardRequest = z.infer<typeof clipboardRequestSchema>
+export const clipboardResultSchema = z.strictObject({
+  operationId: z.uuid(),
+  op: clipboardOpSchema,
+  outcome: z.enum(['ok', 'refused']),
+  text: z.string().optional(),
+  hasText: z.boolean().optional(),
+  byteLength: z.int().nonnegative().optional(),
+  reason: z.string().max(128).optional(),
+  message: z.string().max(1000),
+})
+export type ClipboardResult = z.infer<typeof clipboardResultSchema>
+
 export interface DesktopRuntimeState {
   backend: DesktopBackend; isolated: boolean
   parentSessionId?: number; childSessionId?: number
@@ -156,7 +216,7 @@ export interface DesktopRuntimeState {
   status: 'disabled' | 'observing' | 'enabled' | 'pausing' | 'paused' | 'stopping' | 'stopped' | 'failed'
   epoch: number; window: DesktopWindow | null; foregroundAllowed: boolean
   inputMode: 'ask-each-action'; lastResult: string
-  capabilities: { windowCapture: boolean; desktopCapture: boolean; regionCapture: boolean; clipboard: false; autonomousTask: false }
+  capabilities: { windowCapture: boolean; desktopCapture: boolean; regionCapture: boolean; clipboard: boolean; autonomousTask: false }
 }
 export interface HitTestEvidence {
   point: {x:number;y:number}
@@ -167,7 +227,7 @@ export interface HitTestEvidence {
   code: number
 }
 export interface InputDeliveryEvidence {
-  kind: 'sdk'|'WM_SYSCOMMAND'|'WM_MOUSE_MESSAGES'|'WM_KEY_MESSAGES'|'WM_MOUSEWHEEL'|'EM_REPLACESEL'|'pointer'
+  kind: 'sdk'|'WM_SYSCOMMAND'|'WM_MOUSE_MESSAGES'|'WM_KEY_MESSAGES'|'WM_MOUSEWHEEL'|'WM_MOUSEHWHEEL'|'EM_REPLACESEL'|'pointer'
   command: 'SC_MINIMIZE'|null
 }
 export interface DesktopReceipt {
@@ -175,6 +235,10 @@ export interface DesktopReceipt {
   outcome: 'delivered' | 'refused' | 'unknown'
   message: string
   after: DesktopFrame | null
+  frameReusable?: boolean
+  retryable?: boolean
+  deprecated?: boolean
+  replacement?: string
   /** Coordinate space of the submitted point; sourcePoint preserves the SDK image projection. */
   coordinates?: 'screenshot-pixels' | 'raw-pixels'
   sourcePoint?: { x: number; y: number }
@@ -193,15 +257,19 @@ export const operationSchema = z.strictObject({ operationId: z.uuid(), frameId: 
 export type DesktopOperation = z.infer<typeof operationSchema>
 export const nativeRequestSchema = z.strictObject({
   version: z.literal(1), id: z.uuid(),
-  method: z.enum(['enable', 'windows', 'launch', 'appCommand', 'appCommandScope', 'select', 'restore', 'capture', 'execute', 'pause', 'resume', 'stop', 'status', 'shutdown']),
+  method: z.enum(['enable', 'windows', 'launch', 'appCommand', 'appCommandScope', 'select', 'restore', 'windowControl', 'clipboard', 'capture', 'execute', 'pause', 'resume', 'stop', 'status', 'shutdown']),
   payload: z.unknown(),
 })
 export const nativeReplySchema = z.strictObject({ version: z.literal(1), id: z.uuid(), ok: z.boolean(), value: z.unknown(), error: z.string().max(1000).optional(), details: windowFailureSchema.optional() })
-export const MAX_NATIVE_BYTES = 2 * 1024 * 1024
+export const MAX_NATIVE_BYTES = 4 * 1024 * 1024
 
-export const windowSchema = z.strictObject({imagePath:z.string().max(32768).optional(),windowClass:z.string().max(256).optional(),responsive:z.boolean().optional(),id: z.uuid(), title: z.string().max(512), app: z.string().max(256), pid: z.int().positive(), x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive()}) satisfies z.ZodType<DesktopWindow>
+export const windowSchema = z.strictObject({
+  imagePath:z.string().max(32768).optional(),windowClass:z.string().max(256).optional(),responsive:z.boolean().optional(),
+  hasOwner:z.boolean().optional(),isToolWindow:z.boolean().optional(),enabled:z.boolean().optional(),zOrder:z.int().nonnegative().optional(),
+  id: z.uuid(), title: z.string().max(512), app: z.string().max(256), pid: z.int().positive(), x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive(),
+}) satisfies z.ZodType<DesktopWindow>
 export const frameSchema = z.strictObject({
-  id: z.uuid(), windowId: z.string(), epoch: z.int(), capturedAt: z.number(),
+  id: z.uuid(), windowId: z.string().min(1).nullable(), epoch: z.int(), capturedAt: z.number(),
   width: z.int().positive(), height: z.int().positive(), mimeType: z.literal('image/jpeg'),
   data: z.string().max(900_000), source: z.enum(['window','desktop']), tree: z.string().max(12000),
   valueCheck: z.enum(['match', 'mismatch', 'unavailable']).optional(), visualContent: z.boolean().optional(),
@@ -209,7 +277,7 @@ export const frameSchema = z.strictObject({
   privacy: z.strictObject({status:z.enum(['redacted','clear','blocked']),passwordRegions:z.int().nonnegative(),configuredRegions:z.int().nonnegative(),titleMatched:z.boolean(),reason:z.string().max(512).optional()}).optional(),
   scale: frameScaleSchema.optional(), filePath: z.string().max(32768).optional(), notice: z.string().max(1000).optional(),
 }) satisfies z.ZodType<DesktopFrame>
-export const runtimeStateSchema = z.strictObject({backend: z.literal('windows-attended'), isolated: z.literal(false), status: z.enum(['disabled','observing','enabled','pausing','paused','stopping','stopped','failed']), epoch: z.int(), window: windowSchema.nullable(), foregroundAllowed: z.boolean(), inputMode: z.literal('ask-each-action'), lastResult: z.string(), capabilities: z.strictObject({windowCapture: z.boolean(), desktopCapture: z.boolean(), regionCapture: z.boolean(), clipboard: z.literal(false), autonomousTask: z.literal(false)}), windowDiscovery: windowDiscoverySchema.optional()}) satisfies z.ZodType<DesktopRuntimeState>
+export const runtimeStateSchema = z.strictObject({backend: z.literal('windows-attended'), isolated: z.literal(false), status: z.enum(['disabled','observing','enabled','pausing','paused','stopping','stopped','failed']), epoch: z.int(), window: windowSchema.nullable(), foregroundAllowed: z.boolean(), inputMode: z.literal('ask-each-action'), lastResult: z.string(), capabilities: z.strictObject({windowCapture: z.boolean(), desktopCapture: z.boolean(), regionCapture: z.boolean(), clipboard: z.boolean(), autonomousTask: z.literal(false)}), windowDiscovery: windowDiscoverySchema.optional()}) satisfies z.ZodType<DesktopRuntimeState>
 const restoredWindowStateSchema = runtimeStateSchema.extend({
   state: z.literal('restored'), status: z.literal('enabled'), verified: z.literal(true),
   nextTool: z.literal('desktop_get_screenshot'),
@@ -235,6 +303,10 @@ export type RestoreWindowResult = z.infer<typeof restoreWindowResultSchema>
 export const receiptSchema = z.strictObject({
   operationId: z.uuid(), outcome: z.enum(['delivered','refused','unknown']),
   message: z.string(), after: frameSchema.nullable(),
+  frameReusable: z.boolean().optional(),
+  retryable: z.boolean().optional(),
+  deprecated: z.boolean().optional(),
+  replacement: z.string().max(100).optional(),
   coordinates: z.enum(['screenshot-pixels', 'raw-pixels']).optional(),
   sourcePoint: pointSchema.optional(),
   effectivePoint: z.strictObject({x:z.number().finite(),y:z.number().finite()}).optional(),
@@ -242,7 +314,7 @@ export const receiptSchema = z.strictObject({
   hitTest: z.strictObject({point:pointSchema,screenPoint:z.strictObject({x:z.number().finite(),y:z.number().finite()}),windowOrigin:z.strictObject({x:z.number().finite(),y:z.number().finite()}),windowRelative:z.literal(true),class:z.string().regex(/^HT[A-Z]+$/).max(32),code:z.int().min(-2).max(0x7fffffff)}).optional(),
   delivery: z.discriminatedUnion('kind',[
     z.strictObject({kind:z.literal('WM_SYSCOMMAND'),command:z.literal('SC_MINIMIZE')}),
-    z.strictObject({kind:z.enum(['sdk','WM_MOUSE_MESSAGES','WM_KEY_MESSAGES','WM_MOUSEWHEEL','EM_REPLACESEL','pointer']),command:z.null()}),
+    z.strictObject({kind:z.enum(['sdk','WM_MOUSE_MESSAGES','WM_KEY_MESSAGES','WM_MOUSEWHEEL','WM_MOUSEHWHEEL','EM_REPLACESEL','pointer']),command:z.null()}),
   ]).optional(),
   sourceScale: frameScaleSchema.optional(),
   postAction: windowFailureSchema.optional(),
@@ -271,4 +343,6 @@ export interface ApplicationResult {
   window?: DesktopWindow
   frame?: DesktopFrame
   reused?: boolean
+  paused?: boolean
+  nextTool?: string
 }

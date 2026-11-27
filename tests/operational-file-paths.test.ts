@@ -1,3 +1,4 @@
+import { closedPreview, previewHint, type PreviewStatus } from '../src/preview-status.ts'
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {randomUUID} from 'node:crypto'
@@ -59,7 +60,9 @@ test('chat open, screenshot, action and attachment fallback retain readable imag
     if(failAttachment)throw Object.assign(new Error(`Cannot save image at ${frame.filePath}`),{code:'EDQUOT'})
     return {attachmentId:AttachmentId('fixture'),mediaType:'image/jpeg',width:32,height:24,bytes:bytes.length}
   }} as any)
+  let preview: PreviewStatus = closedPreview('desktop_open_preview')
   const service={
+    previewStatus: (id?: string) => id === connectionId ? preview : closedPreview(),
     desktopStatus:async()=>structuredClone(state),
     openApplicationApproved:async()=>({operationId:randomUUID(),status:'ready',stage:'ready',message:`opened ${frame.filePath}`,
       path:'C:\\Users\\Example\\fixture.exe',pid:42,connectionId,epoch:2,childSessionId:7,window:state.window,frame}),
@@ -84,6 +87,15 @@ test('chat open, screenshot, action and attachment fallback retain readable imag
   }
   const opened=await execute('desktop_open_application',{path:'C:\\Fixture\\fixture.exe'})
   await assertImage(opened)
+  assert.deepEqual(opened.preview, { mounted: false, hwnd: null, rect: null, hint: previewHint, nextTool: 'desktop_open_preview', nextToolArgs: {} })
+  assert.equal(opened.nextTool, 'desktop_open_preview')
+  assert.deepEqual(opened.nextToolArgs, {})
+
+  preview = { mounted: true, hwnd: '471001', rect: { x: 8, y: 16, width: 640, height: 480 } }
+  const mounted = await execute('desktop_open_application', {path:'C:\\Fixture\\fixture.exe'})
+  assert.deepEqual(mounted.preview, preview)
+  assert.equal(mounted.nextTool, 'desktop_get_screenshot')
+  preview = closedPreview()
   assert.equal(opened.path,'C:\\Users\\[redacted]\\fixture.exe')
   assert.ok(!opened.message.includes('fixture-secret'))
   await assertImage(await execute('desktop_get_screenshot',{}))

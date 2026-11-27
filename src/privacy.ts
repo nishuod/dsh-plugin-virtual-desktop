@@ -12,8 +12,26 @@ export type PrivacyOptions = z.input<typeof privacyOptionsSchema>
 export type PrivacyRectangle = z.infer<typeof privacyRectangleSchema>
 const captionButtonSchema=z.enum(['minimize','maximize','close'])
 export type CaptionButton=z.infer<typeof captionButtonSchema>
-export interface PrivacyTarget { name:string; controlType:string; bounds:PrivacyRectangle; enabled:boolean; captionButton?:CaptionButton; secondBounds?:PrivacyRectangle|null }
-export interface PrivacyScan { complete:boolean; passwordRegions:PrivacyRectangle[]; targets?:PrivacyTarget[]; reason?:string; windowTitle?:string }
+export interface PrivacyTarget {
+  name: string
+  controlType: string
+  bounds: PrivacyRectangle
+  enabled: boolean
+  captionButton?: CaptionButton
+  secondBounds?: PrivacyRectangle | null
+  sourceWindow?: string
+  sourceHwnd?: string
+  uncaptured?: boolean
+}
+export interface PrivacyScan {
+  complete: boolean
+  passwordRegions: PrivacyRectangle[]
+  targets?: PrivacyTarget[]
+  uncapturedTargets?: PrivacyTarget[]
+  reason?: string
+  windowTitle?: string
+  ownedPopupTargets?: number
+}
 export type PrivacyScanner = (hwnd:string, pid:number, options?:{targetStability?:boolean}) => Promise<PrivacyScan>
 
 // Fixed internal read-only helper. No shell, executable path, arguments or script
@@ -21,25 +39,29 @@ export type PrivacyScanner = (hwnd:string, pid:number, options?:{targetStability
 const scanScript = String.raw`
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
-Add-Type 'using System; using System.Runtime.InteropServices; public static class DshPrivacyDpi { [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext(); [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context); }'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class DshPrivacyDpi { [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr GetThreadDpiAwarenessContext(); [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags); }'
 if(![DshPrivacyDpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) -and [DshPrivacyDpi]::GetAwarenessFromDpiAwarenessContext([DshPrivacyDpi]::GetThreadDpiAwarenessContext()) -ne 2){throw 'Privacy DPI context unavailable'}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $providers=[System.Reflection.Assembly]::Load('UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
 
 $request=([Console]::In.ReadToEnd() | ConvertFrom-Json)
-$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]([long]$request.hwnd))
+$rootHwnd=[IntPtr]([long]$request.hwnd)
+$root=[System.Windows.Automation.AutomationElement]::FromHandle($rootHwnd)
 if ($null -eq $root -or $root.Current.ProcessId -ne [int]$request.pid) { throw 'Identity mismatch' }
 [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
-$root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]([long]$request.hwnd))
+$root=[System.Windows.Automation.AutomationElement]::FromHandle($rootHwnd)
 if ($null -eq $root -or $root.Current.ProcessId -ne [int]$request.pid) { throw 'Identity mismatch' }
 $scope=[System.Windows.Automation.TreeScope]::Subtree
 $items=$root.FindAll($scope,[System.Windows.Automation.Condition]::TrueCondition)
 if($items.Count -gt 2000 -or $items.Count -lt 1){throw 'Incomplete privacy tree'}
 if($items.Count -eq 1 -and !$root.Current.IsPassword){throw 'Empty privacy tree'}
+$walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
 $regions=@()
 $targets=@()
+$uncapturedTargets=@()
 $measurements=@()
+$ownedPopupTargets=0
 foreach($item in $items){
   $c=$item.Current
   $r=$c.BoundingRectangle
@@ -52,11 +74,31 @@ foreach($item in $items){
   if($c.IsOffscreen -or !$c.IsEnabled){continue}
   $kind=$c.ControlType.ProgrammaticName.Replace('ControlType.','')
   if($r.IsEmpty -or $r.Width -le 0 -or $r.Height -le 0 -or $kind -notin @('Button','CheckBox','RadioButton','MenuItem','TabItem','Hyperlink','ListItem','ComboBox','Edit')){continue}
+  # VD-06: Owned popups appear in UIA subtree but are absent from window-only bitmaps.
+  # Keep password scanning across the entire subtree, but exclude owned-popup controls from window targets.
+  $elemHwnd=[IntPtr]$c.NativeWindowHandle
+  $cursor=$item
+  $depth=0
+  while($elemHwnd -eq [IntPtr]::Zero -and $null -ne $cursor -and $depth -lt 24){
+    $cursor=$walker.GetParent($cursor)
+    if($null -eq $cursor){break}
+    $elemHwnd=[IntPtr]$cursor.Current.NativeWindowHandle
+    $depth++
+  }
+  if($elemHwnd -ne [IntPtr]::Zero){
+    $topHwnd=[DshPrivacyDpi]::GetAncestor($elemHwnd, 2)
+    if($topHwnd -ne [IntPtr]::Zero -and $topHwnd -ne $rootHwnd){
+      $ownedPopupTargets++
+      if($uncapturedTargets.Count -lt 64){
+        $uncapturedTargets+=@{name=$c.Name;controlType=$kind;enabled=$true;bounds=@{x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height};sourceHwnd=$topHwnd.ToString();uncaptured=$true}
+      }
+      continue
+    }
+  }
   # Reaching the target cap must not stop the password traversal.
   if($targets.Count -lt 64){
     $target=@{name=$c.Name;controlType=$kind;enabled=$true;bounds=@{x=$r.X;y=$r.Y;width=$r.Width;height=$r.Height}}
     if($kind -eq 'Button' -and $c.AutomationId -in @('Minimize','Maximize','Restore','Close','Minimize-Restore','Maximize-Restore')){
-      $walker=[System.Windows.Automation.TreeWalker]::RawViewWalker
       $titleBar=$walker.GetParent($item)
       if($null -ne $titleBar -and $titleBar.Current.ControlType -eq [System.Windows.Automation.ControlType]::TitleBar){
         $titleRoot=$walker.GetParent($titleBar)
@@ -95,9 +137,28 @@ if($measurements.Count -gt 0){
   }
 }
 if($root.Current.ProcessId -ne [int]$request.pid){throw 'Identity mismatch'}
-@{complete=$true;passwordRegions=@($regions);targets=@($targets);windowTitle=$root.Current.Name} | ConvertTo-Json -Depth 5 -Compress
+@{complete=$true;passwordRegions=@($regions);targets=@($targets);uncapturedTargets=@($uncapturedTargets);windowTitle=$root.Current.Name;ownedPopupTargets=$ownedPopupTargets} | ConvertTo-Json -Depth 5 -Compress
 `
-const scanResult = z.strictObject({ complete:z.boolean(), windowTitle:z.string().max(4096).optional(), passwordRegions:z.array(privacyRectangleSchema).max(256), targets:z.array(z.strictObject({name:z.string().max(4096),controlType:z.string().max(80),bounds:privacyRectangleSchema,enabled:z.boolean(),captionButton:captionButtonSchema.optional(),secondBounds:privacyRectangleSchema.nullable().optional()})).max(64).optional() })
+const privacyTargetSchema = z.strictObject({
+  name: z.string().max(4096),
+  controlType: z.string().max(80),
+  bounds: privacyRectangleSchema,
+  enabled: z.boolean(),
+  captionButton: captionButtonSchema.optional(),
+  secondBounds: privacyRectangleSchema.nullable().optional(),
+  sourceWindow: z.string().max(512).optional(),
+  sourceHwnd: z.string().max(32).optional(),
+  uncaptured: z.boolean().optional(),
+})
+export const scanResultSchema = z.strictObject({
+  complete: z.boolean(),
+  windowTitle: z.string().max(4096).optional(),
+  ownedPopupTargets: z.int().nonnegative().optional(),
+  passwordRegions: z.array(privacyRectangleSchema).max(256),
+  targets: z.array(privacyTargetSchema).max(64).optional(),
+  uncapturedTargets: z.array(privacyTargetSchema).max(64).optional(),
+})
+const scanResult = scanResultSchema
 
 export const scanPasswordRegions: PrivacyScanner = async (hwnd, pid, options) => {
   if(process.platform !== 'win32' || !/^\d+$/.test(hwnd) || !Number.isSafeInteger(pid) || pid < 1) return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable'}
@@ -119,7 +180,7 @@ export function titleIsPrivate(title:string,options:PrivacyOptions={}):boolean {
 }
 
 /** Solid overwrite before crop, resize, JPEG, file persistence or model admission. */
-export async function maskScreenshot(bytes:Buffer, bounds:PrivacyRectangle, scan:PrivacyScan, title:string, options:PrivacyOptions={}, desktop=false, projection:'verified'|'unverified'='unverified') {
+export async function maskScreenshot(bytes:Buffer, bounds:PrivacyRectangle, scan:PrivacyScan, title:string, options:PrivacyOptions={}, desktop=false, projection:'verified'|'unverified'='unverified', verifiedChildDesktop=false) {
   const config=privacyOptionsSchema.parse(options)
   const meta=await sharp(bytes).metadata()
   if(!meta.width || !meta.height || meta.width*meta.height>50_000_000) throw new Error('Invalid screenshot dimensions')
@@ -131,7 +192,8 @@ export async function maskScreenshot(bytes:Buffer, bounds:PrivacyRectangle, scan
   // Only synthetic/independently verified bitmap producers may opt into regions;
   // no tool or plugin configuration can set this internal argument.
   const uncertainGeometry=projection==='unverified'&&rectangles.length>0
-  const blocked=desktop || !scan.complete || bounds.width<=0 || bounds.height<=0 || uncertainGeometry || titleMatched
+  const desktopBlocked = desktop && !verifiedChildDesktop
+  const blocked=desktopBlocked || !scan.complete || bounds.width<=0 || bounds.height<=0 || uncertainGeometry || titleMatched
   const full=blocked
   const masks=full ? [{left:0,top:0,width:meta.width,height:meta.height}] : rectangles.flatMap(r=>{
     // Two physical pixel padding includes DWM/SDK one-pixel capture insets and antialiasing.
@@ -144,11 +206,7 @@ export async function maskScreenshot(bytes:Buffer, bounds:PrivacyRectangle, scan
   if(masks.length) bytes=await sharp(bytes).composite(masks.map(r=>({input:{create:{width:r.width,height:r.height,channels:4 as const,background:'#000000ff'}},left:r.left,top:r.top}))).png().toBuffer()
   return {bytes,suppressTree:full || masks.length>0, privacy:{status:blocked?'blocked' as const:masks.length?'redacted' as const:'clear' as const,
     passwordRegions:scan.passwordRegions.length, configuredRegions:config.excludedRectangles.length,titleMatched,
-    ...(blocked?{reason:desktop?'desktop-privacy-boundary':titleMatched?'private-window-title':uncertainGeometry?'sensitive-geometry-unverified':scan.reason??'privacy-scan-unavailable'}:{})}}
+    ...(blocked?{reason:desktopBlocked?'desktop-privacy-boundary':titleMatched?'private-window-title':uncertainGeometry?'sensitive-geometry-unverified':scan.reason??'privacy-scan-unavailable'}:{})}}
 }
 
-export { redactText, redactDiagnostics } from './redaction.ts'
-
-
-
-
+export { redactText, redactDiagnostics, redactionModeSchema, type RedactionMode } from './redaction.ts'

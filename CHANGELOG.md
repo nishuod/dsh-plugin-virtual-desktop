@@ -1,6 +1,90 @@
 # 更新记录
 
-## 1.0.0-rc.2 — 2026-11-16（GitHub 预发布）
+## 1.0.0-rc.7 — 2026-11-27（未发布候选版）
+
+- **Win32 窗口族同源判定与安全边界（`C-2` / `C-3` / `F3`–`F5`）**：
+  - 新增单一数据源模块 `src/window-family.ts`，基于 `GA_ROOT`、`GA_ROOTOWNER`、逐跳 `GW_OWNER`（16 跳上限 + 循环检测 + 逐跳同 PID 校验）、`GW_ENABLEDPOPUP` 与 `IsChild` 建立定向窗口族判定（`'main' | 'owned-popup' | 'child-control' | 'independent-toplevel'`），彻底消除任何“同 PID 即可”放行短路。
+  - `src/background-input.ts`（含 `replaceText`）、`src/background-scroll.ts`（含 `hitPath`）与 PiP worker（`src/native-runtime.ts` / `src/native-worker.ts` / `src/windows-identity.ts`）共用同一窗口族判定函数。
+  - 维持 `source: "desktop"`（`windowId: null`）观察帧永不直接授权输入、子会话失败绝不回退宿主机主桌面（`windows-attended`）的不变量。
+- **`childWindowRouting` 配置开关与 `select_window` 二次授权策略（`C-6` / `C-8` / `F6`）**：
+  - 新增配置项 `childWindowRouting: "family" | "strict"`（默认 `"family"`），并在 `scripts/export-public-api.mjs` 与 `docs/PUBLIC-API.config.schema.json` 导出；设为 `"strict"` 可一键回退至 `1.0.0-rc.6` 单 HWND 严格校验行为。
+  - `desktop_select_window({ windowId })` 保持 100% 向后兼容；在 `family` 模式下，绑定窗口族内的 Owned 弹窗与子控件 HWND 无需二次 `select_window` 即可路由，而同进程非同族独立顶层窗口必须显式调用 `select_window` 切换。
+- **确定性四类窗口测试载体与故障注入（`C-1` / `F1`–`F2`）**：
+  - 扩展 `tests/fixtures/DesktopFixture.cs` 确定性复现四类窗口（主窗、Owned 弹窗 `ShowDialog(Owner)`、同 PID 无 Owner 第二顶层窗口、主窗内子控件 `Panel` HWND）并支持 `DSH_VD_FIXTURE_MODE`（`normal`、`modal-blocking`、`resize`、`closing`、`multi-window`）与 `DSH_VD_FIXTURE_DIALOG_PASSWORD`，同步重建 `dsh-desktop-fixture.exe` 与 `fixture.manifest`。
+- **族内隐私全覆盖、UIA/视觉一致性、Golden 契约冻结与 C-7 性能基准（`C-4` / `C-5` / `C-7` / `F7`–`F10`）**：
+  - 窗口族隐私扫描（`collectFamilyHwnds` / `scanBoundFamilyPrivacy`）覆盖族内全部窗口（含带密码框的 Owned 弹窗），`redactionMode: "none"` 继续严格限定 `danger-full-access`。
+  - 断言并校验目标 `bbox` 完全落在帧裁剪矩形内、未捕获窗口控件移出窗口级 `suggestedTargets`/UIA 树并标注 `ownedPopupTargets`、视觉候选保持 `stable === true`。
+  - 保留 `execute()` 单入口与 `1.0.0-rc.4`–`1.0.0-rc.6` 全部冻结字段，新增 `tests/golden/contract-snapshot.json` 与 `tests/contract-golden.test.ts` 锁死契约。
+  - C-7 实测基准（`artifacts/bench/latest.json`）：`preInputFamilyHitTest` `p50=0.209 ms`、`p95=0.324 ms`、`max=0.338 ms`（预算 `<= 50 ms`）；`getWindows` `p50=0.227 ms`、`p95=0.320 ms`、`max=0.474 ms`（预算 `<= 300 ms`），`tradeoff: null`。
+- **论文对齐设计文档与发布文档同步（`F11` / `F12`）**：
+  - 新增 `docs/CHILD-WINDOW-DESIGN.md` 逐条映射 UI-TARS-2（`2509.02544v2.pdf` 及其双语/中文译注版）与 UFO²（`2504.14603v2.pdf`）机制至 `file:line`，并明确列出 9 项不可 1-to-1 对齐项（`U1`–`U9`）及原因。
+  - 同步更新 `docs/PUBLIC-API.md`、`docs/PUBLIC-API*.schema.json`、`CHANGELOG.md`、`docs/CHANGELOG.md`、`docs/KNOWN-LIMITATIONS.md`、`docs/SUPPORTED-PLATFORMS.md`；历史 `docs/TEST_REPORT*.md` 保持未改。
+
+## 1.0.0-rc.6 — 2026-11-26（未发布候选版）
+
+- **子会话隔离剪贴板（`REQ-1` / `VD-13`）**：新增 `desktop_clipboard({ op: "read" | "write", text?, operationId? })` 与 Win32 `CF_UNICODETEXT` 子会话原语（`src/child-clipboard.ts`），并将 `pipProfile.capabilities.clipboard` 设为 `true`（`windows-attended` 保持 `false`，RDP `RedirectClipboard` 继续禁用）。`read` 读取前强制全子会话隐私扫描（命中密码框或标题黑名单返回 `outcome: "refused"` 且不读取任何内容），`write` 限制 2 MiB 纯文本并可配合 `Ctrl+V` 生效，剪贴板内容绝不写入日志。
+- **受控带参数启动（`REQ-2` / `VD-15`）**：`desktop_launch_in_child_session` 新增可选 `args?: string[]`（默认关闭，需插件配置显式开启 `allowLaunchArgs: true`），通过 `AppBroker.cs` `ProcessStartInfo.ArgumentList` 数组直传（不拼接命令行、不经过 shell），严格限制单项 ≤ 512 / 总长 ≤ 2048、禁用 `& | ^ < > ; \` $(` 与控制字符、禁用脚本解释器/黑名单程序，并支持 `launchAllowedRoots` 根目录白名单。
+- **回执与截图契约一致性（`REQ-3`～`REQ-6`）**：
+  - 预派发拒绝（`outcome: "refused"` 且未派发）明确返回 `frameReusable: true, retryable: true`；已派发或 `unknown` 返回 `frameReusable: false`。
+  - `desktop_get_screenshot({ includeTree: false })` 跳过 SDK 树采集并返回 `accessibility.status: "omitted"`（不再误报 `"limited"`）。
+  - `source: "desktop"` 截图返回 `windowId: null`（不再为空字符串 `""`），同步更新 `frameSchema` 与响应 Schema。
+  - 将 `desktop_click`、`desktop_type_text`、`desktop_press_key`、`desktop_scroll`、`desktop_move_mouse` 标记 `[DEPRECATED]`（保留一个过渡版本，回执附带 `deprecated: true, replacement: "desktop_execute_action"`），新增 `includeDeprecatedTools` 配置项（默认 `true`，设为 `false` 可立即隐藏 5 个旧别名）；推荐主入口收敛为 `desktop_execute_action` + `desktop_click_target`。
+- **分级脱敏、可调试构建与长跑回归（`REQ-7`～`REQ-9`、`REQ-11`）**：
+  - 新增 `redactionMode` 配置（`mask` 默认 / `fold` 折叠为 `%USERPROFILE%` / `none` 仅 `danger-full-access` 生效），凭证类字段在所有模式保持遮蔽，日志与导出 ZIP 始终强制 `mask`。
+  - 新增 `npm run build:debug`（`node scripts/build.mjs --sourcemap`）归档外部 source map 至 `artifacts/sourcemaps/`（正式发布 `.tgz` 仍严格零 `.map`），并提供零依赖错误栈符号化脚本 `scripts/symbolize.mjs`。
+  - 新增预览掉线长跑回归脚本 `scripts/preview-soak-regression.mjs`（`npm run test:preview-soak`，连续 20 次 `select_window` + 3 次重连 + 掉线原因分布统计），并在 `docs/KNOWN-LIMITATIONS.md` 补充完整 `PreviewUnmountReason` 归因表。
+  - 在 `docs/SUPPORTED-PLATFORMS.md` 与前端面板中明确 `windows-attended` 与 `windows-child-session` 的能力及授权差异矩阵。
+
+## 1.0.0-rc.5 — 2026-11-26（未发布候选版）
+
+- **适配 DeepSeek Harness `0.2.2-rc.5`（兼容 `^0.2.2-rc.5`）**：
+  - 将 `engines.dsh` 与全部 `@deepseek-ai/dsh-*` `peerDependencies` 升级为 `^0.2.2-rc.5`，并通过 `dsh-app-boot` 预发布语义化版本范围校验，兼容 `0.2.2-rc.5` 及后续 `0.2.x`（`<0.3.0`）升级，避免每次 Harness RC 升级均被启动拦截。
+  - 将 `@deepseek-ai/dsh-computer-use` 从 `dependencies` 迁移至 `peerDependencies`（由 Harness `0.2.2-rc.5+` 运行时直接提供同版本实现），避免 profile 目录残留旧版拷贝导致 `bundleComponentManifests` / `@deepseek-ai/dsh-brand` 依赖冲突。
+  - 将开发与构建依赖全部升级至 `0.2.2-rc.5`，并适配 `@deepseek-ai/dsh-typert-generator@0.2.2-rc.5` 在暂存工作区中对 `lib/typert.remote-client.d.ts.map` 的清单校验（正式发布的 `.tgz` 包仍严格不含任何 `.map` 或源码文件）。
+
+## 1.0.0-rc.4 — 2026-11-24（未发布候选版）
+
+- **P0 帧复用语义修复（`VD-01`）**：预派发拒绝（`InputRefused`，未发送任何 OS/SDK 输入消息）不再消耗当帧 `frame.used`，修正参数后可直接复用仍有效的当前帧；实际派发（`delivered`）或不确定结果（`unknown`）仍严格单帧单次消费且绝不重放。
+- **P0 子会话安全桌面捕获与弹窗控制（`VD-02`、`VD-03`）**：
+  - 在已核实的画中画子会话中开放 `source="desktop"` 观察截屏（默认逐窗扫描所有可见子会话窗口，命中 `deniedApps`、`windowTitleBlacklist`、`IsPassword` 或未完成扫描仍整帧阻断，且桌面帧永不直接授权输入），彻底解决叠加弹窗/模态框不可见问题。
+  - 新增受控子会话窗口管理工具 `desktop_window_control({ action: "activate" | "close" | "dismiss_dialog", windowId?, operationId? })`，并支持在 `desktop_get_windows` 中补充发现被 SDK 省略的可见附属弹窗。
+  - 修复同进程多顶层/子框架窗口的双向拒绝问题（`WindowsBackgroundInput` 识别同进程子框架归属与被模态弹窗禁用的窗口，明确报告阻塞弹窗 HWND；在隔离的子会话内 `select()` 自动激活目标窗口，避免焦点停留在旧窗口）。
+- **P0/P1 智能择窗与状态自愈（`VD-04`、`VD-05`、`VD-10`、`VD-11`）**：
+  - 通用适配器将 owned 弹窗、工具窗口及 Recovery/Updater/Splash 等辅助窗口单列为 `popup`，多主窗口候选按归属/面积/exe名/z序自动择优，减少误报 `instance_conflict`。
+  - 应用冲突标记随进程/窗口消失或冲突解除自动清除，并新增 `desktop_open_application({ clearConflict: true })` 显式清除参数与断连自动清理。
+  - `listWindows()` 与 `status` 检测已退出进程时自动回收失效 `state.window`（回到 `observing` 并递增 `epoch`）。
+  - 通用应用在隐私清晰且存在具名交互控件时不再因 UIA 树超过 12000 字符截断而误判 `needs_review` 暂停；真正暂停时明确返回 `paused: true` 与 `nextTool: "desktop_resume_task"`。
+- **P1 一致性、输入扩展与等待原语（`VD-06`～`VD-09`、`VD-12`、`VD-14`、`VD-20`）**：
+  - 窗口级 UIA 扫描过滤属于附属弹窗的控件（密码扫描仍覆盖全子树），并在 `accessibility.guidance` 提示改用 `source="desktop"` 或 `desktop_window_control`。
+  - `desktop_click_target` 兼容树中的 `[id=NNNN]` / `id=NNNN` / `NNNN` 别名自动映射至 `uia-N`，未命中时返回 `did you mean: uia-N (...)` 纠正建议。
+  - 预览状态检查改用 O(1) Win32 校验并记录精确掉线原因（`hidden` / `minimized` / `cloaked` / `window-missing` 等）及意外掉线计数 `droppedCount`，统一 `desktop_get_task_status` 与 `desktop_get_diagnostics` 状态口径。
+  - 扩展子会话后台输入能力：支持右键/中键单击与双击、拖拽（`drag`）、水平滚轮（`WM_MOUSEHWHEEL`）、清空（`clear`）及更完整的安全按键集（`Delete`/`Insert`/`F1`–`F12`/`Ctrl+Shift+字母`/`Shift+导航键` 等；`Alt+F4`/`Alt+Tab`/真实鼠标移动继续禁用）。
+  - 修复双击触发界面变化导致尾随 `WM_LBUTTONUP` 退化为 `unknown` 的问题，并在动作后截图遇到瞬时 `resized` 时自动重试一次。
+  - 新增只读等待原语 `desktop_wait({ mode: "window" | "idle", timeoutMs?, pollMs?, ... })`。
+- **P2 载荷瘦身、API 易用性与工程文档（`VD-16`～`VD-18`、`VD-21`、`VD-23`、`VD-25`）**：
+  - `desktop_get_screenshot` 新增 `includeTree`、`maxTreeChars`、`includeTargets`，动作工具新增 `compactAfter` 以显著降低单步 token 占用。
+  - 全部动作工具与 `desktop_vm_command` 的 `operationId` 改为可选并自动生成，显式传入时保留严格去重。
+  - 消除 0 字节 `lib/diagnostics.js`；为 `diagnosticChannel` 增加 `role: "ipc-health-only"` 与中文说明消除与 `desktop` 字段的歧义；新增统一汇总文档 `docs/KNOWN-LIMITATIONS.md` 与 `docs/TEST_REPORT_RC4_FIXES.md`。
+
+## 1.0.0-rc.3 — 2026-11-24（未发布候选版）
+
+- **R1 预览入口可达与状态透明**：统一 `preview.hint`、`README` 与 `QUICKSTART` 控件名称及位置；Harness 右下角常驻停靠栏增加高 z-index、`未连接 / 已连接·预览关闭 / 已连接·预览中` 实时状态角标、一键「显示/隐藏预览窗口」按钮及快捷键（`Alt+Shift+V` 切换面板、`Alt+Shift+P` 切换预览窗口，接入 `shortcuts` 命令检索关键词「画中画」）；面板顶部新增「会话与预览状态总览」展示 `connectionId`、`childSessionId`、`state`、绑定窗口标题/PID、`pipDisplay`、`preview.mounted`；连接子会话后（`observing`）即可打开预览，无需先绑定窗口。
+- **R2 新增模型工具 `desktop_open_preview({ operationId? })`**：支持模型按与其它工具一致的会话授权请求挂载只读预览窗口（不新建会话、不改绑定/代次、不抢主桌面焦点），幂等返回 `{ mounted:true, already:true }`，结构化返回 `no-session` / `denied` / `panel-unavailable` 与 `nextTool`；`desktop_open_child_session` 与 `desktop_open_application` 在 `preview.mounted=false` 时通过 `nextTool:"desktop_open_preview"` 与 `nextToolArgs:{}` 指向该工具。
+- **R6 预览状态记忆**：在本地会话历史记录中保存非权限性的 `previewPreferred` 显示偏好；在预览已打开状态下重启 Harness 后，重连时在同一授权下自动尝试恢复预览（失败时如实返回原因与 `hint`，不影响截图且不静默覆盖用户偏好）。
+- **跨权限（管理员 PowerShell / High IL ↔ 子会话 Medium IL）启动修复**：`LocalPipe.cs` 命名管道 SDDL 增加 `S:(ML;;NW;;;ME)`，`ChildSessionBroker.cs` 改用无 `OpenProcess` 的 `NtQuerySystemInformation` 存活与会话校验并补齐 55s 启动阶段诊断，解决高完整性级别宿主下子会话桥接超时。
+- **预览实机验证收口**：新增内容相似度与纯色/渗色评测器（`scripts/preview-visibility-eval.mjs`）推翻历史黑屏误判，升级 `tests/native-preview.live.mjs` 实测三态子会话渲染（证实 `SW_HIDE` 持续渲染），并补充 `docs/TEST_REPORT_PREVIEW_RC3.md` 覆盖 R3 `false→true→false` 与 R5 `session-lost` 重启恢复演练。
+- **R4 版本唯一化与发布收尾**：版本号递增至 `1.0.0-rc.3`，同步 `package.json`、`package-lock.json`、24 工具 Schema / 10 回执 Schema、`docs/PUBLIC-API.md`（补全 `buildHash` 用途与过渡说明）与 `docs/RELEASING.md`（补全 `npm whoami` / `npm publish --tag rc` checklist）。
+
+### 早期 rc.2 迭代合入项
+
+- 打开子会话、打开应用、任务状态和诊断回执增加预览窗口实测状态。验证窗口可见时提供 HWND 和屏幕矩形，否则提供打开预览的提示。
+- 修复同一 Node 进程加载多份构建时 Koffi 具名回调类型 `DshPreviewEnumProc` / `DshWindowEnumProc` 冲突，改为按需匿名 prototype 并补充多构建真实 `EnumWindows` 回归测试。
+- 修复原生画中画预览实机缺陷：开启 RDP `SmartSizing`（消除 1920×1080 滚动条）与关闭连接条；在 `OnLoginComplete` 与显示时禁用 `IHWindowClass` 并以 UI 线程消息过滤器拦截输入，实现严格只读预览；在 `SW_HIDE -> SW_SHOWNOACTIVATE` 后重置可见 `OPWindowClass` 表面消除白屏；修复最小化恢复退化为 `199×34` 条及直接 `WM_CLOSE` 误杀子会话问题。
+- 任务状态区分从未连接、已连接、已释放和宿主重启后丢失的子会话，并提供重新连接、打开应用和重新截图的恢复指引。
+- Harness 新增中文「打开画中画预览」入口。面板显示连接状态、绑定窗口的标题和 PID、子会话分辨率、只读预览诊断 `HWND`/矩形及本地预览与模型截图的隐私范围说明。用户可打开或隐藏实时预览。
+- 同步公开仓库 `.gitattributes`、手动触发的 `.github/workflows/release.yml`、`package.json` 仓库元信息与 `SECURITY.md` 漏洞报告渠道。
+
+## 1.0.0-rc.2 — 2026-11-16（未发布）
 
 - `desktop_restore_window` 在确认窗口离开最小化状态且几何有效之后，返回 `state:"restored",verified:true`。等待期满时返回 `state:"restoring"`、`retryAfterMs:200` 与截图入口。截图仍会在后续几何变化时自动重绑，并返回 `notice`。
 - 视觉候选先过滤细长或过矮的文本样区域，再按原有置信度排序和数量上限选取候选。可配置 `visualCandidates.minRegionHeightPx` 和 `visualCandidates.maxRegionAspectRatio`。

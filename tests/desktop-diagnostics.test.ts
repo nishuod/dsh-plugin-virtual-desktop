@@ -18,7 +18,7 @@ test('desktop diagnostics distinguish a pending or disconnected mode from the Pi
     assert.deepEqual(disconnected.capabilities, noCapture)
   }
   assert.equal(pipProfile.backend, 'windows-child-session')
-  assert.equal(pipProfile.capabilities.desktopCapture, false)
+  assert.equal(pipProfile.capabilities.desktopCapture, true)
   assert.equal(inactive.capabilities.desktopCapture, true)
 })
 
@@ -30,10 +30,12 @@ test('desktop diagnostics show capture only when the current executor and target
   assert.equal(attended.capabilities.windowCapture, false)
   assert.equal(attended.capabilities.regionCapture, true)
 
-  const pip = { ...connected, backend: 'windows-child-session', isolated: true } as const
+  const pip = { ...connected, backend: 'windows-child-session', isolated: true, capabilities: { ...connected.capabilities, clipboard: true } } as const
   const observing = describeDesktopConnection(pip)
   assert.equal(observing.activeBackend, 'windows-child-session')
-  assert.deepEqual(observing.capabilities, noCapture)
+  assert.deepEqual(observing.capabilities, {
+    windowCapture: false, desktopCapture: true, regionCapture: true, clipboard: true, autonomousTask: false,
+  })
 
   const enabled = { ...pip, status: 'enabled', window: { id: 'bound-window', pid: 1, title: '', app: '',
     x: 0, y: 0, width: 1, height: 1 } } as const

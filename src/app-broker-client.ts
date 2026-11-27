@@ -41,7 +41,7 @@ export async function callAppBroker(fields: Record<string, unknown>, call: AppBr
   call.verifyPid(brokerPid)
   const id = randomUUID()
   const request = JSON.stringify({ ...fields, version: 1, id, nonce })
-  if (Buffer.byteLength(request) > 8192) throw new Error('原生应用请求超过上限')
+  if (Buffer.byteLength(request) > 16384) throw new Error('原生应用请求超过上限')
   const replySchema = z.discriminatedUnion('ok', [
     z.strictObject({ version: z.literal(1), id: z.literal(id), ok: z.literal(true), value: z.unknown() }),
     z.strictObject({ version: z.literal(1), id: z.literal(id), ok: z.literal(false), error: z.string().max(8192) }),

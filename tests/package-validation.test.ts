@@ -5,6 +5,7 @@ import { validatePackageEntries } from '../scripts/verify-package.mjs'
 // @ts-ignore build-only ESM helper
 import { validateScenarios } from '../scripts/eval-contract.mjs'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 
 const runtime = ['package.json', 'lib/index.js', 'lib/client.js', 'lib/cordis.patch.yml', 'lib/child-session-host/ChildSessionHost.exe', 'lib/types/index.d.ts',
   'docs/PUBLIC-API.md', 'docs/PUBLIC-API.schema.json', 'docs/PUBLIC-API.responses.schema.json', 'docs/PUBLIC-API.config.schema.json', 'docs/PRIVACY.md', 'docs/SECURITY.md'].map(path => ({path}))
@@ -38,4 +39,25 @@ test('evaluation catalog rejects missing assertions and duplicate cases', () => 
   assert.throws(() => validateScenarios(duplicate))
   const noEvidence = structuredClone(catalog); noEvidence[0].expected.uiaChanged = false
   assert.throws(() => validateScenarios(noEvidence))
+})
+
+test('package manifest declares dsh 0.2.2-rc.5+ compatibility without pinning dsh runtime packages in dependencies', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const require = createRequire(import.meta.url)
+  const semver = require('semver') as { satisfies: (v: string, r: string, opts?: { includePrerelease?: boolean }) => boolean }
+  const range: string = manifest.engines?.dsh
+  assert.equal(typeof range, 'string')
+  for (const supported of ['0.2.2-rc.5', '0.2.2-rc.6', '0.2.2', '0.2.3-rc.1', '0.2.3']) {
+    assert.equal(semver.satisfies(supported, range, { includePrerelease: true }), true, `expected ${range} to accept ${supported}`)
+  }
+  for (const unsupported of ['0.2.2-rc.1', '0.3.0-rc.1', '0.3.0']) {
+    assert.equal(semver.satisfies(unsupported, range, { includePrerelease: true }), false, `expected ${range} to reject ${unsupported}`)
+  }
+  const deps = Object.keys(manifest.dependencies ?? {})
+  assert.deepEqual(deps.filter(name => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')), [])
+  assert.ok(typeof manifest.peerDependencies?.['@deepseek-ai/dsh-computer-use'] === 'string')
+  for (const [name, peerRange] of Object.entries<string>(manifest.peerDependencies ?? {})) {
+    if (name !== '@deepseek-ai/dsh' && !name.startsWith('@deepseek-ai/dsh-')) continue
+    assert.equal(semver.satisfies('0.2.2-rc.5', peerRange, { includePrerelease: true }), true, `peer ${name}@${peerRange}`)
+  }
 })

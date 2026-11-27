@@ -4,4 +4,4 @@ Be respectful and specific. Welcome contributors regardless of experience, ident
 
 Maintainers may remove harmful content, limit participation or ban repeated offenders. Apply enforcement consistently and provide a short explanation when safe. Good-faith criticism and technical disagreement are welcome.
 
-Use GitHub's [Report content](https://docs.github.com/en/community-and-safety-accessing-content/using-the-report-content-feature) control for abusive behavior on GitHub. For security reports, use the repository's [private vulnerability form](https://github.com/nishuod/dsh-plugin-virtual-desktop/security/advisories/new). Keep private incident details out of public issues.
+Report violations privately through the repository's maintainer contact or GitHub private vulnerability reporting when the report includes a security concern. The repository owner must configure a private contact before opening community contributions. Do not post private incident details in a public issue. This source snapshot has no configured public repository or contact; that remains a launch prerequisite.

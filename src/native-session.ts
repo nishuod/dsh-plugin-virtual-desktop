@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { PrivacyOptions } from './privacy.ts'
+import type { PrivacyOptions, RedactionMode } from './privacy.ts'
 import type { VisualOptions } from './visual-targets.ts'
 import { randomUUID } from 'node:crypto'
 import { NativeClient, NativeTransportError } from './native-client.ts'
@@ -7,14 +7,19 @@ import { ChildSessionClient, type ChildSessionIdentity } from './child-session-c
 import { childDelivery } from './child-delivery.ts'
 import {
   frameSchema, windowSchema, runtimeStateSchema, nativeRestoreResultSchema, restoreWindowResultSchema, receiptSchema, operationSchema, cropSchema,
+  windowControlRequestSchema, windowControlResultSchema, clipboardRequestSchema, clipboardResultSchema,
   type DesktopBackend, type DesktopFrame, type DesktopWindow, type DesktopRuntimeState, type DesktopReceipt, type RestoreWindowResult,
+  type WindowControlAction, type WindowControlResult, type ClipboardOp, type ClipboardResult,
 } from './native-contract.ts'
+import type { CaptureOptions } from './native-runtime.ts'
 import type { ValueCheck } from './task-contract.ts'
 import { childLaunchSchema, childLaunchReceiptSchema, type ChildLaunchReceipt } from './child-launch.ts'
 import { FrameStore } from './frame-store.ts'
+import { SessionHistory, type ChildSessionHistory } from './session-history.ts'
 import { matchesVmwareCommandTarget, sameWindowsPath, vmwareCommandRequestSchema, vmwareCommandResultSchema, type VmwareCommandRequest, type VmwareCommandResult } from './vmware-command.ts'
+import type { ChildWindowRouting } from './window-family.ts'
 
-export interface NativeOptions { timeoutMs: number; frameAgeMs: number; maxDimension: number; imageBytes: number; lifecycleJoinMs?: number; privacy?: PrivacyOptions; visualCandidates?:VisualOptions }
+export interface NativeOptions { timeoutMs: number; frameAgeMs: number; maxDimension: number; imageBytes: number; lifecycleJoinMs?: number; privacy?: PrivacyOptions; visualCandidates?:VisualOptions; redactionMode?: RedactionMode; childWindowRouting?: ChildWindowRouting; sessionHistoryDirectory?:string }
 type Transport = NativeClient | ChildSessionClient
 
 export class DesktopLifecycleError extends NativeTransportError {
@@ -29,7 +34,7 @@ function inactiveState(backend: DesktopBackend, status: 'disabled' | 'stopped' |
     backend, isolated: false, status, epoch: 0, window: null, foregroundAllowed: false,
     inputMode: 'ask-each-action', lastResult,
     capabilities: {
-      windowCapture: true, desktopCapture: backend === 'windows-attended', regionCapture: true,
+      windowCapture: true, desktopCapture: true, regionCapture: true,
       clipboard: false, autonomousTask: false,
     },
   }
@@ -47,9 +52,14 @@ export class NativeSession {
   private readonly frames = new FrameStore()
   private identity?: ChildSessionIdentity
   private connectionId?: string
+  private readonly history: SessionHistory
+  private shuttingDown = false
+  private pendingPreviewAutoRestoreConnectionId?: string
   private state = inactiveState('windows-attended', 'disabled', '尚未连接；可调用 desktop_open_child_session 请求批准并打开 PiP，也可在面板选择桌面模式')
 
-  constructor(private readonly options: NativeOptions, private readonly onDisconnect: () => void = () => {}) {}
+  constructor(private readonly options: NativeOptions, private readonly onDisconnect: () => void = () => {}) {
+    this.history = new SessionHistory(options.sessionHistoryDirectory)
+  }
 
   async enable(signal: AbortSignal, backend: DesktopBackend = 'windows-attended'): Promise<DesktopRuntimeState> {
     signal.throwIfAborted()
@@ -97,9 +107,17 @@ export class NativeSession {
         }
       }
       startup.throwIfAborted()
-      return await this.stateCall('enable', {
-        frameAgeMs: this.options.frameAgeMs, maxDimension: this.options.maxDimension, imageBytes: this.options.imageBytes, ...(this.options.privacy ? { privacy: this.options.privacy } : {}),...(this.options.visualCandidates?{visualCandidates:this.options.visualCandidates}:{}),
+      const state = await this.stateCall('enable', {
+        frameAgeMs: this.options.frameAgeMs, maxDimension: this.options.maxDimension, imageBytes: this.options.imageBytes, ...(this.options.privacy ? { privacy: this.options.privacy } : {}), ...(this.options.visualCandidates ? { visualCandidates: this.options.visualCandidates } : {}), ...(this.options.redactionMode ? { redactionMode: this.options.redactionMode } : {}), ...(this.options.childWindowRouting ? { childWindowRouting: this.options.childWindowRouting } : {}),
       }, startup)
+      if (newClient instanceof ChildSessionClient && this.currentOwnedChild() && state.connectionId &&
+          state.childSessionId && (state.status === 'observing' || state.status === 'enabled')) {
+        const previousPreferred = await this.history.shouldAutoRestorePreview(startup)
+        this.pendingPreviewAutoRestoreConnectionId = previousPreferred ? state.connectionId : undefined
+        await this.history.connected(state.connectionId, state.childSessionId, previousPreferred ? true : undefined)
+        startup.throwIfAborted()
+      }
+      return state
     } catch (error) {
       // Cancellation can occur while frame storage is opening, before a transport
       // exists. That connection still owns a directory which must be drained.
@@ -119,6 +137,39 @@ export class NativeSession {
     }
   }
 
+  /** Visibility telemetry is scoped to the current verified, owned child transport. */
+  previewWindow(connectionId?: string): { pid: number; hwnd: string } | undefined {
+    if (!connectionId || this.opening || this.closing || this.stopping ||
+        connectionId !== this.connectionId || this.state.connectionId !== connectionId ||
+        !this.currentOwnedChild() || !['observing', 'enabled', 'paused'].includes(this.state.status)) return undefined
+    return this.client instanceof ChildSessionClient ? this.client.ownedPreviewWindow : undefined
+  }
+
+  childSessionHistory(signal: AbortSignal): Promise<ChildSessionHistory> {
+    return this.history.status(() => this.currentOwnedChild() &&
+      ['observing', 'enabled', 'pausing', 'paused', 'stopping'].includes(this.state.status), signal)
+  }
+
+  recordPreviewPreference(preferred: boolean): Promise<void> {
+    return this.history.setPreviewPreferred(preferred)
+  }
+
+  consumePendingPreviewAutoRestore(connectionId?: string): boolean {
+    if (!connectionId || this.pendingPreviewAutoRestoreConnectionId !== connectionId) return false
+    this.pendingPreviewAutoRestoreConnectionId = undefined
+    return true
+  }
+
+  beginHostShutdown(): void {
+    this.shuttingDown = true
+  }
+
+  private currentOwnedChild(): boolean {
+    return this.client instanceof ChildSessionClient && this.ownedChildren.has(this.client) &&
+      !!this.identity && this.identity.childSessionId !== this.identity.parentSessionId &&
+      !!this.connectionId && this.state.backend === 'windows-child-session' && this.state.isolated
+  }
+
   async status(signal: AbortSignal): Promise<DesktopRuntimeState> {
     signal.throwIfAborted()
     if (this.opening || this.closing || this.stopping || !this.client || this.state.status === 'failed') return structuredClone(this.state)
@@ -135,13 +186,13 @@ export class NativeSession {
     return z.array(windowSchema).max(150).parse(await this.call('windows', null, signal))
   }
 
-  async launch(path: string, operationId: string, connectionId: string, expectedEpoch: number, signal: AbortSignal): Promise<ChildLaunchReceipt> {
+  async launch(path: string, operationId: string, connectionId: string, expectedEpoch: number, signal: AbortSignal, args?: readonly string[]): Promise<ChildLaunchReceipt> {
     const state = await this.status(signal)
     if (!this.identity || state.backend !== 'windows-child-session' || !state.isolated ||
         state.connectionId !== connectionId || state.epoch !== expectedEpoch || !['observing', 'enabled'].includes(state.status)) {
       throw new Error('子会话连接已变化，请重新读取状态后启动应用')
     }
-    const input = childLaunchSchema.parse({ path, operationId, expectedEpoch })
+    const input = childLaunchSchema.parse({ path, operationId, expectedEpoch, ...(args && args.length > 0 ? { args: [...args] } : {}) })
     const receipt = childLaunchReceiptSchema.parse(await this.call('launch', input, signal))
     if (receipt.operationId !== operationId) throw new Error('启动回执不匹配；请检查窗口，不要自动重试')
     return receipt
@@ -209,14 +260,56 @@ export class NativeSession {
     return restoreWindowResultSchema.parse({ ...this.bindRuntimeState(runtime), state, verified, nextTool })
   }
 
-  async capture(source: 'window' | 'desktop', crop: unknown, signal: AbortSignal, check?: ValueCheck, verifyVisual = false): Promise<DesktopFrame> {
-    if (source === 'desktop' && !this.state.capabilities.desktopCapture) throw new Error('画中画试验版只采集已授权的窗口')
+  async windowControl(action: WindowControlAction, windowId: string | undefined, operationId: string, connectionId: string, expectedEpoch: number, signal: AbortSignal): Promise<WindowControlResult> {
+    const scopeChanged = () => Object.assign(new Error('窗口控制许可已变化，请重新读取当前连接与状态'), { reason: 'identity-changed', nextTool: 'desktop_get_task_status' })
+    const assertScope = () => {
+      signal.throwIfAborted()
+      const state = this.state
+      if (this.closing || this.stopping || this.opening || !this.client || !this.identity ||
+          state.backend !== 'windows-child-session' || !state.isolated ||
+          !['observing', 'enabled'].includes(state.status) ||
+          state.connectionId !== connectionId || state.epoch !== expectedEpoch) throw scopeChanged()
+    }
+    assertScope()
+    const payload = windowControlRequestSchema.parse({
+      action, ...(windowId ? { windowId } : {}), operationId, expectedEpoch,
+    })
+    const result = windowControlResultSchema.parse(await this.call('windowControl', payload, signal))
+    const boundState = this.bindRuntimeState(result.state)
+    return { ...result, state: boundState }
+  }
+
+  async clipboard(op: ClipboardOp, text: string | undefined, operationId: string, connectionId: string, expectedEpoch: number, signal: AbortSignal): Promise<ClipboardResult> {
+    const scopeChanged = () => Object.assign(new Error('剪贴板访问许可已变化，请重新读取当前连接与状态'), { reason: 'identity-changed', nextTool: 'desktop_get_task_status' })
+    const assertScope = () => {
+      signal.throwIfAborted()
+      const state = this.state
+      if (this.closing || this.stopping || this.opening || !this.client || !this.identity ||
+          state.backend !== 'windows-child-session' || !state.isolated ||
+          !['observing', 'enabled'].includes(state.status) ||
+          state.connectionId !== connectionId || state.epoch !== expectedEpoch) throw scopeChanged()
+    }
+    assertScope()
+    const payload = clipboardRequestSchema.parse(op === 'write'
+      ? { op, text: text ?? '', operationId, expectedEpoch }
+      : { op, operationId, expectedEpoch })
+    const result = clipboardResultSchema.parse(await this.call('clipboard', payload, signal))
+    assertScope()
+    if (result.operationId !== operationId || result.op !== op) throw scopeChanged()
+    return result
+  }
+
+  async capture(source: 'window' | 'desktop', crop: unknown, signal: AbortSignal, check?: ValueCheck, verifyVisual = false, captureOptions?: CaptureOptions): Promise<DesktopFrame> {
+    if (source === 'desktop' && !this.state.capabilities.desktopCapture) throw new Error('当前会话未开放桌面截图')
     const region = crop === undefined ? undefined : cropSchema.parse(crop)
     const frame = frameSchema.parse(await this.call('capture', {
       source,
       ...(region ? { crop: region } : {}),
       ...(check ? { check } : {}),
       ...(verifyVisual ? { verifyVisual: true } : {}),
+      ...(captureOptions?.includeTree === undefined ? {} : { includeTree: captureOptions.includeTree }),
+      ...(captureOptions?.maxTreeChars === undefined ? {} : { maxTreeChars: captureOptions.maxTreeChars }),
+      ...(captureOptions?.includeTargets === undefined ? {} : { includeTargets: captureOptions.includeTargets }),
     }, signal))
     return await this.frames.save(frame)
   }
@@ -264,6 +357,7 @@ export class NativeSession {
         await child.close()
         this.ownedChildren.delete(child)
       }
+      if (!this.shuttingDown) await this.history.released()
       this.state = inactiveState('windows-child-session', 'stopped', '本插件子会话已清理；旧连接、截图和授权已失效')
       return structuredClone(this.state)
     })()
@@ -276,7 +370,12 @@ export class NativeSession {
     this.state = { ...this.state, status: 'stopping' }
     try {
       const state = await this.stateCall('stop', null, signal)
-      if (state.backend === 'windows-child-session') { await this.close(); this.state = inactiveState('windows-child-session', 'stopped', '子会话已终止，授权已撤销'); return structuredClone(this.state) }
+      if (state.backend === 'windows-child-session') {
+        await this.close()
+        if (!this.shuttingDown) await this.history.released()
+        this.state = inactiveState('windows-child-session', 'stopped', '子会话已终止，授权已撤销')
+        return structuredClone(this.state)
+      }
       await this.frames.close()
       return state
     } catch (error) {
@@ -296,8 +395,8 @@ export class NativeSession {
     const connection = this.connectionId ? { connectionId: this.connectionId } : {}
     this.state = identity ? {
       ...runtime, ...connection, backend: 'windows-child-session', isolated: true, ...identity,
-      capabilities: { ...runtime.capabilities, desktopCapture: false },
-    } : { ...runtime, ...connection }
+      capabilities: { ...runtime.capabilities, desktopCapture: true, clipboard: true },
+    } : { ...runtime, ...connection, capabilities: { ...runtime.capabilities, clipboard: false } }
     return structuredClone(this.state)
   }
 
@@ -342,6 +441,7 @@ export class NativeSession {
   close(): Promise<void> {
     if (this.closing) return this.closing
     this.opening?.abort()
+    const history = this.history.lost()
     const openingDone = this.openingDone
     const client = this.client
     this.client = undefined
@@ -357,6 +457,7 @@ export class NativeSession {
       } finally {
         await openingDone
         await this.frames.close()
+        await history
       }
     })()
     this.closing = closing

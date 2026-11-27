@@ -2,11 +2,7 @@
 
 基线为已安装的 rc.2 tarball，SHA256 以 `a10ef396f38c` 开头。后续候选的实际 SHA256 以其发布目录的 `SHA256SUMS` 为准。
 
-## GitHub 发布验收
-
-[GitHub 预发布](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2) 提供从公开源码构建的 Windows 安装包与 SHA256SUMS。该归档单独通过了包内容检查与本机隔离安装，详细构建标识见 Release 资产 release.json。受控 Windows 会话的 20 条实机结果来自上一份 rc.2 开发构建。
-
-## npm 发布验收
+## 发布验收
 
 公网 npm 的 `npm view dsh-plugin-virtual-desktop dist-tags --json` 返回 `E404`。同一 registry 的 `npm whoami` 返回 `ENEEDAUTH`，当前没有已登录的发布账号。证据见 `evidence/r1-npm-before.json`。本轮没有执行发布，`rc → 1.0.0-rc.2`、registry 版本和 registry tarball SHA256 暂无记录。
 

@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { open } from 'node:fs/promises'
+import { open, writeFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import { isAbsolute, join } from 'node:path'
 import koffi from 'koffi'
@@ -8,7 +8,7 @@ import { AppBrokerTransportError } from './app-broker-client.ts'
 import { childDelivery } from './child-delivery.ts'
 import { NativeClient, NativeTransportError } from './native-client.ts'
 import {
-  cropSchema, frameSchema, MAX_NATIVE_BYTES, nativeReplySchema, nativeRequestSchema, nativeRestoreResultSchema, restoreWindowSchema, windowFailure, NativeWindowError,
+  cropSchema, frameSchema, MAX_NATIVE_BYTES, nativeReplySchema, nativeRequestSchema, nativeRestoreResultSchema, restoreWindowSchema, windowControlRequestSchema, windowControlResultSchema, clipboardRequestSchema, clipboardResultSchema, windowFailure, NativeWindowError,
   operationSchema, receiptSchema, runtimeStateSchema, windowSchema, type DesktopRuntimeState, type DesktopWindow,
 } from './native-contract.ts'
 import { valueCheckSchema } from './task-contract.ts'
@@ -27,10 +27,13 @@ const bindingSchema = z.strictObject({
 }).refine(value => value.parentSessionId !== value.childSessionId)
 const selectSchema = z.strictObject({ windowId: z.uuid(), foreground: z.boolean(), expectedEpoch: z.int().nonnegative().optional() })
 const captureSchema = z.strictObject({
-  source: z.literal('window'),
+  source: z.enum(['window', 'desktop']),
   crop: cropSchema.optional(),
   check: valueCheckSchema.optional(),
   verifyVisual: z.literal(true).optional(),
+  includeTree: z.boolean().optional(),
+  maxTreeChars: z.int().min(0).max(12000).optional(),
+  includeTargets: z.boolean().optional(),
 })
 type Binding = z.infer<typeof bindingSchema>
 type Request = z.infer<typeof nativeRequestSchema>
@@ -247,7 +250,7 @@ export function createChildDispatcher(identity: SessionIdentity, call: NativeCal
             }
           }
           check()
-          const process = await launch(input.path, check, pid => { identity.assertSession(); identity.assertPid(pid) })
+          const process = await launch(input.path, check, pid => { identity.assertSession(); identity.assertPid(pid) }, input.args)
           return { operationId: input.operationId, ...process, outcome: 'started',
             message: '已在子会话创建应用进程；不代表窗口已就绪。请刷新窗口并绑定目标，未自动重试或切换到主会话。' }
         })()
@@ -293,12 +296,81 @@ export function createChildDispatcher(identity: SessionIdentity, call: NativeCal
       }
       case 'capture': {
         const input = captureSchema.parse(request.payload)
-        if (input.crop && input.check) throw new Error('验收须观察完整目标窗口')
+        if ((input.crop || input.source !== 'window') && input.check) throw new Error('验收须观察完整目标窗口')
+        if (input.source === 'desktop') {
+          identity.assertSession()
+          const frame = frameSchema.parse(await call('capture', input, signal))
+          identity.assertSession()
+          if (revision !== startedRevision) throw new Error('子会话窗口授权已撤销')
+          if (frame.source !== 'desktop' || frame.windowId !== null) throw new Error('执行器返回了不同的子会话截图')
+          return frame
+        }
         const target = verifyTarget(selected)
         const frame = frameSchema.parse(await call('capture', input, signal))
         verifyAfter(target, startedRevision)
         if (frame.source !== 'window' || frame.windowId !== target.id) throw new Error('执行器返回了不同的子会话截图')
         return frame
+      }
+      case 'windowControl': {
+        const input = windowControlRequestSchema.parse(request.payload)
+        identity.assertSession()
+        const explicit = input.windowId ? windows.get(input.windowId) : undefined
+        if (explicit) {
+          identity.assertPid(explicit.pid)
+        } else if (!input.windowId && selected) {
+          identity.assertPid(selected.pid)
+        }
+        const result = windowControlResultSchema.parse(await call('windowControl', input, signal))
+        identity.assertSession()
+        if (revision !== startedRevision) throw new Error('子会话窗口授权已撤销')
+        if (result.operationId !== input.operationId || result.action !== input.action) {
+          throw new Error('执行器返回了不匹配的窗口控制回执')
+        }
+        if (result.outcome === 'no-dialog') {
+          if (input.action !== 'dismiss_dialog' || input.windowId !== undefined) {
+            throw new Error('执行器返回了无效的窗口控制结果')
+          }
+        } else {
+          if (!result.windowId || result.pid === undefined) {
+            throw new Error('执行器未返回窗口控制目标身份')
+          }
+          if (input.windowId && result.windowId !== input.windowId) {
+            throw new Error('执行器返回了不同的窗口控制目标')
+          }
+          const known = explicit ?? windows.get(result.windowId)
+          if (known && result.pid !== known.pid) {
+            throw new Error('执行器返回了不同的窗口控制进程身份')
+          }
+          if (selected && result.windowId === selected.id && result.pid !== selected.pid) {
+            throw new Error('执行器返回了不同的子会话窗口进程身份')
+          }
+          if (result.outcome === 'activated' || result.closed === false) {
+            identity.assertPid(result.pid)
+          } else {
+            try {
+              identity.assertPid(result.pid)
+            } catch (error) {
+              if (windowFailure(error)?.reason !== 'exited') throw error
+            }
+          }
+        }
+        if (result.state.window === null) {
+          if (selected) selected = undefined
+        } else if (!selected || result.state.window.id !== selected.id || result.state.window.pid !== selected.pid) {
+          throw new Error('执行器返回了不同的子会话窗口')
+        }
+        return { ...result, state: addDiscovery(result.state, startedDiscoveryVersion) }
+      }
+      case 'clipboard': {
+        const input = clipboardRequestSchema.parse(request.payload)
+        identity.assertSession()
+        const result = clipboardResultSchema.parse(await call('clipboard', input, signal))
+        identity.assertSession()
+        if (revision !== startedRevision) throw new Error('子会话窗口授权已撤销')
+        if (result.operationId !== input.operationId || result.op !== input.op) {
+          throw new Error('执行器返回了不匹配的剪贴板回执')
+        }
+        return result
       }
       case 'restore': {
         const input = restoreWindowSchema.parse(request.payload)
@@ -347,10 +419,13 @@ export function createChildDispatcher(identity: SessionIdentity, call: NativeCal
         revision++
         activeAppCommand?.abort(new Error('子会话窗口授权已撤销'))
         return discoveryState(await call('pause', null, signal), startedDiscoveryVersion)
-      case 'status':
+      case 'status': {
         z.null().parse(request.payload)
         identity.assertSession()
-        return discoveryState(await call(request.method, null, signal), startedDiscoveryVersion)
+        const state = discoveryState(await call(request.method, null, signal), startedDiscoveryVersion)
+        if (state.window === null && selected) selected = undefined
+        return state
+      }
     }
   }
 }
@@ -361,8 +436,26 @@ async function writeLine(socket: Socket, value: unknown): Promise<void> {
   await new Promise<void>((resolve, reject) => socket.write(`${line}\n`, 'utf8', error => error ? reject(error) : resolve()))
 }
 
-async function serve(binding: Binding, identity: SessionIdentity): Promise<void> {
-  identity.assertSession()
+async function writeNodeStartupDiag(directory: string, stage: string, error: unknown): Promise<void> {
+  try {
+    const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+    const rawMessage = error instanceof Error ? error.message : String(error)
+    const message = rawMessage.replace(/\\\\\.\\pipe\\[^\s"']+/gi, '<pipe>').slice(0, 200)
+    await writeFile(join(directory, 'bridge-node-startup.json'), JSON.stringify({ stage, code, message }), 'utf8')
+  } catch {
+    // Best-effort startup diagnostics only.
+  }
+}
+
+async function serve(binding: Binding, identity: SessionIdentity, directory?: string): Promise<void> {
+  let startupStage = 'assert-session'
+  let authenticated = false
+  try {
+    identity.assertSession()
+  } catch (error) {
+    if (directory) await writeNodeStartupDiag(directory, startupStage, error)
+    throw error
+  }
   const socket = createConnection({ path: binding.pipePath })
   const lifetime = new AbortController()
   const disconnect = () => lifetime.abort(new Error('Windows child broker disconnected'))
@@ -421,9 +514,13 @@ async function serve(binding: Binding, identity: SessionIdentity): Promise<void>
   }
 
   try {
+    startupStage = 'connect-pipe'
     await once(socket, 'connect', { signal: AbortSignal.timeout(10000) })
+    startupStage = 'assert-session-connected'
     identity.assertSession()
+    startupStage = 'send-hello'
     await writeLine(socket, { version: 1, nonce: binding.nonce, sessionId: binding.childSessionId })
+    authenticated = true
     heartbeat = setInterval(() => {
       try { identity.assertSession() } catch (error) { socket.destroy(error as Error) }
     }, 1000)
@@ -445,6 +542,9 @@ async function serve(binding: Binding, identity: SessionIdentity): Promise<void>
       }
     }
     if (size) throw new Error('Incomplete child bridge request')
+  } catch (error) {
+    if (!authenticated && directory) await writeNodeStartupDiag(directory, startupStage, error)
+    throw error
   } finally {
     if (heartbeat) clearInterval(heartbeat)
     disconnect()
@@ -458,8 +558,14 @@ async function main(): Promise<void> {
   if (process.platform !== 'win32' || process.argv.length !== 3 || !directory || !isAbsolute(directory)) {
     throw new Error('Usage on Windows: child-session-bridge.js <absolute run directory>')
   }
-  const binding = await readBinding(directory)
-  await serve(binding, new WindowsChildIdentity(binding))
+  let binding: Binding
+  try {
+    binding = await readBinding(directory)
+  } catch (error) {
+    await writeNodeStartupDiag(directory, 'read-binding', error)
+    throw error
+  }
+  await serve(binding, new WindowsChildIdentity(binding), directory)
 }
 
 if ((import.meta as ImportMeta & { main?: boolean }).main) {

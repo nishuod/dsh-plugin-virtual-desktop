@@ -1,13 +1,14 @@
 [
   {
     "name": "desktop_click",
-    "description": "对已授权窗口执行 click，坐标使用 desktop_get_screenshot 的最新截图像素。PiP 支持左键 count=1/2、文本、垂直滚动和后台白名单按键（enter/esc/tab/backspace/方向/space/home/end/pageup/pagedown/f5、ctrl+单字母），其他动作拒绝。完全权限且从不询问使用会话授权，其他模式请求批准。",
+    "description": "[DEPRECATED — 请改用 desktop_execute_action，将于下个版本移除；回执携带 deprecated=true] 对已授权窗口执行 click，坐标使用 desktop_get_screenshot 的最新截图像素。operationId 可选自动生成。PiP 支持左/右/中键单击双击、拖拽、文本、清空、四向滚动及安全按键白名单（不含 Alt+F4/Alt+Tab/真实鼠标移动）。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "operationId": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
         },
         "frameId": {
           "type": "string"
@@ -21,6 +22,9 @@
             "background",
             "foreground"
           ]
+        },
+        "compactAfter": {
+          "type": "boolean"
         },
         "x": {
           "type": "number"
@@ -41,7 +45,6 @@
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "x",
@@ -51,7 +54,7 @@
   },
   {
     "name": "desktop_click_target",
-    "description": "按当前帧的 UIA accessible name/controlType 或 suggestedTargets.id 查找唯一目标并点击。视觉区域需要图像模型和当前帧精确 id，父区域使用 visual-N，图标使用 visual-N.icon-M，不能按名称或类型猜测；回执 visualVerification 记录前后截图哈希与变化区域。仅在提供 fallback 且 allowCoordinateFallback=true 时允许 UIA 缺失后的坐标回退；歧义直接拒绝。",
+    "description": "[推荐语义点击工具] 按当前帧的 UIA name/controlType 或 suggestedTargets.id（同时兼容树中的 [id=NNNN] 别名，找不到时给出 did you mean 建议）查找唯一目标并点击。operationId 可选自动生成。视觉区域使用 visual-N 或 visual-N.icon-M。预派发拒绝返回 frameReusable=true、retryable=true 且不消耗当前帧；仅显式提供 fallback 且 allowCoordinateFallback=true 时允许坐标回退。",
     "parameters": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -111,10 +114,12 @@
             "y"
           ],
           "additionalProperties": false
+        },
+        "compactAfter": {
+          "type": "boolean"
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "target"
@@ -123,8 +128,37 @@
     }
   },
   {
+    "name": "desktop_clipboard",
+    "description": "仅在已核实的画中画子会话（PiP）内读写隔离的纯文本剪贴板，绝不接触主桌面剪贴板。op=\"read\" 读取前强制执行全子会话隐私扫描（命中密码框、窗口标题黑名单或受保护进程即返回 outcome=\"refused\" 且不读取任何内容）；op=\"write\" 仅支持不超过 2 MiB 的纯文本，写入后可配合 desktop_execute_action 发送 Ctrl+V 粘贴。operationId 可选自动生成；遵循当前会话权限。",
+    "parameters": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "desktop_execute_action",
-    "description": "根据最新 JPEG 截图像素执行一个授权窗口动作。候选 bbox 仅对该帧有效。不稳定 UIA 候选拒绝纯坐标点击，按 nextTool 取得新帧并使用 desktop_click_target。coordinates 是输入坐标系；effectivePoint 是实际交给执行器的坐标，effectivePointSpace 标明其坐标系；sourcePoint 保留源图投影，sourceScale 属于输入帧。标题栏命中见 hitTest，若使用定向系统命令则 delivery 明示 WM_SYSCOMMAND/SC_MINIMIZE。PiP 支持左键单击/双击、文本输入、垂直滚动和白名单按键；按键发往目标焦点控件。操作 ID 去重、帧单次消费，遵循当前权限并用新观察核验。",
+    "description": "[推荐主动作工具] 根据最新 JPEG 截图像素执行任意授权窗口动作（click 左/右/中键单击或双击、drag、type、key、clear、scroll 四向）。operationId 可选自动生成；compactAfter=true 可省去动作后 UIA 树以节省 token。预派发拒绝（outcome=refused）返回 frameReusable=true、retryable=true，可直接用同一 frameId 修正重试；实际派发或 unknown 返回 frameReusable=false 并严格单帧单次消费。遵循当前权限并用新观察核验。",
     "parameters": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -440,10 +474,12 @@
               "additionalProperties": false
             }
           ]
+        },
+        "compactAfter": {
+          "type": "boolean"
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "action"
@@ -453,7 +489,7 @@
   },
   {
     "name": "desktop_export_diagnostics",
-    "description": "将当前状态、脱敏日志和最多 5 张已遮蔽的近期帧导出到本机 zip。默认不包含截图；不会上传。",
+    "description": "将当前状态、脱敏日志和最多 5 张已遮蔽的近期帧导出到本机 zip。默认不包含截图；不会上传。日志与导出内容始终采用 mask 脱敏，不含真实用户名。",
     "parameters": {
       "type": "object",
       "properties": {
@@ -468,7 +504,7 @@
   },
   {
     "name": "desktop_get_diagnostics",
-    "description": "读取真实连接、启动权限和下一步指引。plugin 标识当前包版本、构建哈希和构建时间（已注入时）。desktop.activeBackend 是当前已连接后端，未连接为 null；desktop.backend 是保留的执行器模式。desktop.capabilities 报告当前连接可用的截图能力，pipProfile 描述聊天打开 PiP 后支持的能力。desktop.pipDisplay 分别报告建连请求和 WTS 实测的子会话分辨率。未连接也能调用。",
+    "description": "读取真实桌面连接、启动权限、画中画预览和下一步指引。desktop 是权威的实时桌面后端状态（desktop.activeBackend 为当前已连接后端，未连接为 null；desktop.capabilities 报告当前可用能力）；diagnosticChannel（role=ipc-health-only）仅反映独立 IPC 健康检查进程，不代表桌面后端。plugin 标识当前包版本、构建哈希和构建时间。未连接也能调用。",
     "parameters": {
       "type": "object",
       "properties": {}
@@ -476,7 +512,7 @@
   },
   {
     "name": "desktop_get_screenshot",
-    "description": "获取真实窗口、主桌面或区域截图。输入坐标以最新截图像素为准。scale.width/height 是 JPEG 尺寸，rawWidth/rawHeight 是 SDK 原图（裁剪时为原图中的裁剪区域）尺寸，与窗口外框尺寸分别记录。accessibility 描述窗口的 UIA 读取情况。自绘或无名称控件应在本帧图像上确认；不可用时用 read_image 读取 filePath。附件失败时 imageMode=unavailable，同时返回 UIA 树、filePath、attachmentError 和 read_image 参数。目标最小化时按 reason/nextTool 调用 desktop_restore_window。需要应用时优先调用 desktop_open_application({appId:\"vmware-workstation\"})，其他应用传本地绝对 .exe 路径 path。它会建立 PiP、启动并核验绑定，不需要已有窗口。needs_review 时请在面板核对；不要反复对空窗口调用 desktop_start_task。画中画仅允许目标窗口截图，主桌面截图仅供观察。",
+    "description": "获取真实窗口、子会话桌面或区域截图。输入坐标以最新截图像素为准。画中画子会话支持 source=\"window\"（可授权输入）及 source=\"desktop\"（全子会话桌面隐私扫描通过后可见叠加弹窗/模态框，windowId 为 null，仅供观察）。可通过 includeTree=false（返回 accessibility.status=\"omitted\"）、maxTreeChars(0..12000)、includeTargets=false 精简返回载荷。scale.width/height 是 JPEG 尺寸，rawWidth/rawHeight 是 SDK 原图（裁剪时为原图中的裁剪区域）尺寸。目标最小化时按 reason/nextTool 调用 desktop_restore_window。需要应用时优先调用 desktop_open_application({appId:\"vmware-workstation\"})，其他应用传本地绝对 .exe 路径 path。它会建立 PiP、启动并核验绑定，不需要已有窗口。needs_review 时请在面板核对；不要反复对空窗口调用 desktop_start_task。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -519,13 +555,24 @@
             "width",
             "height"
           ]
+        },
+        "includeTree": {
+          "type": "boolean"
+        },
+        "maxTreeChars": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12000
+        },
+        "includeTargets": {
+          "type": "boolean"
         }
       }
     }
   },
   {
     "name": "desktop_get_task_status",
-    "description": "读取桌面执行器连接、任务进度、当前确认请求和验收状态。未连接时可调用 desktop_open_child_session。",
+    "description": "读取执行器、任务、画中画预览与上次子会话状态。session-lost 时按 hint 重连并重新打开应用；preview.mounted=false 时如实转述预览提示。",
     "parameters": {
       "type": "object",
       "properties": {},
@@ -547,7 +594,7 @@
   },
   {
     "name": "desktop_launch_in_child_session",
-    "description": "PiP 只有系统窗口、窗口列表为空时，下一步使用本工具启动应用，不要先启动任务。只需提供本地 .exe 绝对路径 path，operationId 可选；不接受命令行参数。无需已绑定窗口。完全权限且从不询问使用会话授权，否则请求本次批准。回执返回 operationId，重试时复用它；窗口未出现时先重新发现，不要盲目重复启动。",
+    "description": "PiP 只有系统窗口、窗口列表为空时，下一步使用本工具启动应用，不要先启动任务。提供本地 .exe 绝对路径 path，operationId 可选。仅在插件配置 allowLaunchArgs=true 时支持通过 args[] 数组直传非 shell 命令行参数（不拼接命令行，禁 & | ^ < > ; ` $( 及控制字符，单项 <=512、总长 <=2048，且禁止解释器/黑名单程序并遵循 launchAllowedRoots）。无需已绑定窗口；遵循当前会话权限。",
     "parameters": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -556,6 +603,13 @@
           "type": "string",
           "minLength": 4,
           "maxLength": 1024
+        },
+        "args": {
+          "maxItems": 64,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "operationId": {
           "type": "string",
@@ -571,13 +625,14 @@
   },
   {
     "name": "desktop_move_mouse",
-    "description": "对已授权窗口执行 move，坐标使用 desktop_get_screenshot 的最新截图像素。PiP 支持左键 count=1/2、文本、垂直滚动和后台白名单按键（enter/esc/tab/backspace/方向/space/home/end/pageup/pagedown/f5、ctrl+单字母），其他动作拒绝。完全权限且从不询问使用会话授权，其他模式请求批准。",
+    "description": "[DEPRECATED — 请改用 desktop_execute_action，将于下个版本移除；回执携带 deprecated=true] 对已授权窗口执行 move，坐标使用 desktop_get_screenshot 的最新截图像素。operationId 可选自动生成。PiP 支持左/右/中键单击双击、拖拽、文本、清空、四向滚动及安全按键白名单（不含 Alt+F4/Alt+Tab/真实鼠标移动）。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "operationId": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
         },
         "frameId": {
           "type": "string"
@@ -592,6 +647,9 @@
             "foreground"
           ]
         },
+        "compactAfter": {
+          "type": "boolean"
+        },
         "x": {
           "type": "number"
         },
@@ -600,7 +658,6 @@
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "x",
@@ -610,7 +667,7 @@
   },
   {
     "name": "desktop_open_application",
-    "description": "优先使用：一次请求建立 PiP、在子会话启动应用、核验并绑定主窗口。VMware 使用 appId=vmware-workstation，其他应用使用绝对 exe 路径 path（两者选一）。完全权限且从不询问遵循会话授权。ready 才表示主窗口验证通过；needs_review 要在面板核对。失败或超时不要换 ID 反复启动。",
+    "description": "优先使用：一次请求建立 PiP、在子会话启动应用、核验并绑定主窗口。VMware 使用 appId=vmware-workstation，其他应用使用绝对 exe 路径 path（两者选一）；冲突恢复后可传 clearConflict=true 显式清除旧冲突标记。operationId 可选自动生成。完全权限且从不询问遵循会话授权。ready 表示主窗口验证通过。preview.mounted=false 表示用户看不到预览，可调用 desktop_open_preview 请求打开预览，或如实转述 preview.hint（右下角「打开画中画预览」/ 快捷键 Alt+Shift+V）。needs_review 若导致暂停可按 nextTool 调用 desktop_resume_task 或在面板恢复。",
     "parameters": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -630,6 +687,9 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "clearConflict": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -637,10 +697,24 @@
   },
   {
     "name": "desktop_open_child_session",
-    "description": "按当前 Harness 会话权限打开 Windows 画中画并返回窗口列表。完全权限且从不询问时直接启动，需询问时请求本次批准。窗口绑定和输入另行授权。",
+    "description": "按当前 Harness 会话权限打开 Windows 画中画并返回窗口列表。完全权限且从不询问时直接启动，需询问时请求本次批准。窗口绑定和输入另行授权。preview.mounted=false 表示用户看不到预览，可调用 desktop_open_preview 请求打开预览，或如实转述 preview.hint（右下角「打开画中画预览」/ 快捷键 Alt+Shift+V）。",
     "parameters": {
       "type": "object",
       "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "desktop_open_preview",
+    "description": "请求挂载并显示当前已连接 Windows 画中画子会话的本地只读预览窗口。仅在已有 connectionId 时有效，不创建新会话、不切换窗口绑定、不改变状态机或输入授权，也不抢占主桌面焦点。遵循当前会话授权（非完全权限且从不询问时触发一次批准）。已挂载时幂等返回 mounted=true, already=true；未连接返回 reason=no-session；拒绝返回 reason=denied；不支持或未能挂载返回 reason=panel-unavailable。",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
       "additionalProperties": false
     }
   },
@@ -655,13 +729,14 @@
   },
   {
     "name": "desktop_press_key",
-    "description": "对已授权窗口执行 key，坐标使用 desktop_get_screenshot 的最新截图像素。PiP 支持左键 count=1/2、文本、垂直滚动和后台白名单按键（enter/esc/tab/backspace/方向/space/home/end/pageup/pagedown/f5、ctrl+单字母），其他动作拒绝。完全权限且从不询问使用会话授权，其他模式请求批准。",
+    "description": "[DEPRECATED — 请改用 desktop_execute_action，将于下个版本移除；回执携带 deprecated=true] 对已授权窗口执行 key，坐标使用 desktop_get_screenshot 的最新截图像素。operationId 可选自动生成。PiP 支持左/右/中键单击双击、拖拽、文本、清空、四向滚动及安全按键白名单（不含 Alt+F4/Alt+Tab/真实鼠标移动）。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "operationId": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
         },
         "frameId": {
           "type": "string"
@@ -675,6 +750,9 @@
             "background",
             "foreground"
           ]
+        },
+        "compactAfter": {
+          "type": "boolean"
         },
         "x": {
           "type": "number"
@@ -698,7 +776,6 @@
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "x",
@@ -769,13 +846,14 @@
   },
   {
     "name": "desktop_scroll",
-    "description": "对已授权窗口执行 scroll，坐标使用 desktop_get_screenshot 的最新截图像素。PiP 支持左键 count=1/2、文本、垂直滚动和后台白名单按键（enter/esc/tab/backspace/方向/space/home/end/pageup/pagedown/f5、ctrl+单字母），其他动作拒绝。完全权限且从不询问使用会话授权，其他模式请求批准。",
+    "description": "[DEPRECATED — 请改用 desktop_execute_action，将于下个版本移除；回执携带 deprecated=true] 对已授权窗口执行 scroll，坐标使用 desktop_get_screenshot 的最新截图像素。operationId 可选自动生成。PiP 支持左/右/中键单击双击、拖拽、文本、清空、四向滚动及安全按键白名单（不含 Alt+F4/Alt+Tab/真实鼠标移动）。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "operationId": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
         },
         "frameId": {
           "type": "string"
@@ -789,6 +867,9 @@
             "background",
             "foreground"
           ]
+        },
+        "compactAfter": {
+          "type": "boolean"
         },
         "x": {
           "type": "number"
@@ -810,7 +891,6 @@
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "x",
@@ -894,13 +974,14 @@
   },
   {
     "name": "desktop_type_text",
-    "description": "对已授权窗口执行 type，坐标使用 desktop_get_screenshot 的最新截图像素。PiP 支持左键 count=1/2、文本、垂直滚动和后台白名单按键（enter/esc/tab/backspace/方向/space/home/end/pageup/pagedown/f5、ctrl+单字母），其他动作拒绝。完全权限且从不询问使用会话授权，其他模式请求批准。",
+    "description": "[DEPRECATED — 请改用 desktop_execute_action，将于下个版本移除；回执携带 deprecated=true] 对已授权窗口执行 type，坐标使用 desktop_get_screenshot 的最新截图像素。operationId 可选自动生成。PiP 支持左/右/中键单击双击、拖拽、文本、清空、四向滚动及安全按键白名单（不含 Alt+F4/Alt+Tab/真实鼠标移动）。",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "operationId": {
-          "type": "string"
+          "type": "string",
+          "format": "uuid"
         },
         "frameId": {
           "type": "string"
@@ -915,6 +996,9 @@
             "foreground"
           ]
         },
+        "compactAfter": {
+          "type": "boolean"
+        },
         "x": {
           "type": "number"
         },
@@ -926,7 +1010,6 @@
         }
       },
       "required": [
-        "operationId",
         "frameId",
         "epoch",
         "x",
@@ -937,7 +1020,7 @@
   },
   {
     "name": "desktop_vm_command",
-    "description": "在已绑定 VMware Workstation 的 PiP 子会话中运行固定 vmrun 命令。appId=vmware-workstation，operationId 必须是 UUID。list 只读且不传 vm，确认后返回 state=listed 和 runningCount，空列表的数量为 0。start/stop/suspend/reset 要求本会话的完全权限，以及允许根目录内的可信 VM 名称或 VMX 路径。目标窗口可最小化。按证据确认状态，未知时用新请求 list 检查，勿重复电源命令。仅显式 fallback=ui 且命令确定未执行时返回新截图入口，UI 输入沿用独立授权。",
+    "description": "在已绑定 VMware Workstation 的 PiP 子会话中运行固定 vmrun 命令。appId=vmware-workstation，operationId 可选自动生成。list 只读且不传 vm，确认后返回 state=listed 和 runningCount，空列表的数量为 0。start/stop/suspend/reset 要求本会话的完全权限，以及允许根目录内的可信 VM 名称或 VMX 路径。目标窗口可最小化。按证据确认状态，未知时用新请求 list 检查，勿重复电源命令。仅显式 fallback=ui 且命令确定未执行时返回新截图入口，UI 输入沿用独立授权。",
     "parameters": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -973,8 +1056,92 @@
       },
       "required": [
         "appId",
-        "operationId",
         "command"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "desktop_wait",
+    "description": "只读等待原语（不发送任何输入）：mode=window 轮询子会话/桌面窗口列表直到出现符合条件（titleContains/appContains/windowClass/pid）的窗口或超时；mode=idle 等待当前已绑定窗口画面与尺寸连续两次采样稳定或超时。超时上限 30 秒。",
+    "parameters": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "window",
+            "idle"
+          ]
+        },
+        "timeoutMs": {
+          "default": 5000,
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 30000
+        },
+        "pollMs": {
+          "default": 400,
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 2000
+        },
+        "titleContains": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "appContains": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "windowClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "pid": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "desktop_window_control",
+    "description": "在已核实的画中画子会话中执行受控窗口操作：activate（激活并置顶同会话窗口，解决同进程多顶层窗口焦点切换）、close（向指定窗口发送优雅 WM_CLOSE）、dismiss_dialog（自动查找并优雅关闭阻塞当前窗口的同进程模态弹窗/对话框，也可指定 windowId）。严禁操作主桌面或受保护/命令行进程；operationId 可选自动生成；遵循当前会话权限。",
+    "parameters": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "activate",
+            "close",
+            "dismiss_dialog"
+          ]
+        },
+        "windowId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "action"
       ],
       "additionalProperties": false
     }

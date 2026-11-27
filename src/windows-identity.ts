@@ -2,8 +2,19 @@ import koffi from 'koffi'
 import { basename } from 'node:path'
 import { compareWindowSamples, type RawWindowObservation } from './window-selection.ts'
 import { NativeWindowError } from './native-contract.ts'
+import {
+  GA_ROOT,
+  GA_ROOTOWNER,
+  GW_ENABLEDPOPUP,
+  GW_OWNER,
+  isWindowInFamily as isHwndInFamily,
+  resolveWindowFamily as resolveHwndFamily,
+  validHwnd,
+  type ChildWindowRouting,
+  type WindowFamilyNode,
+  type WindowFamilyPort,
+} from './window-family.ts'
 
-const windowEnumProc = koffi.proto('int __stdcall DshWindowEnumProc(uintptr_t hwnd, intptr_t param)')
 type WindowBounds = { x: number; y: number; width: number; height: number }
 type WindowObservation = WindowBounds & { foreground: string }
 
@@ -30,7 +41,8 @@ export class WindowsIdentity {
   private openToken = this.advapi.func('int __stdcall OpenProcessToken(void* process, uint32_t access, _Out_ void** token)')
   private tokenInfo = this.advapi.func('int __stdcall GetTokenInformation(void* token, int kind, _Out_ uint8_t* information, uint32_t length, _Out_ uint32_t* returned)')
   private owner = this.user.func('uint32_t __stdcall GetWindowThreadProcessId(uintptr_t hwnd, _Out_ uint32_t* pid)')
-  private enumWindows = this.user.func('int __stdcall EnumWindows(DshWindowEnumProc* callback, intptr_t param)')
+  private enumProc = koffi.proto('__stdcall', 'int', ['uintptr_t', 'intptr_t'])
+  private enumWindows = this.user.func('__stdcall', 'EnumWindows', 'int', [koffi.pointer(this.enumProc), 'intptr_t'])
   private shellWindow = this.user.func('uintptr_t __stdcall GetShellWindow()')
   private className = this.user.func('int __stdcall GetClassNameW(uintptr_t hwnd, _Out_ uint8_t* name, int capacity)')
   private bounds = this.user.func('int __stdcall GetWindowRect(uintptr_t hwnd, _Out_ int32_t* rect)')
@@ -43,6 +55,16 @@ export class WindowsIdentity {
   private exists = this.user.func('int __stdcall IsWindow(uintptr_t hwnd)')
   private restore = this.user.func('int __stdcall ShowWindowAsync(uintptr_t hwnd, int command)')
   private visible = this.user.func('int __stdcall IsWindowVisible(uintptr_t hwnd)')
+  private enabled = this.user.func('int __stdcall IsWindowEnabled(uintptr_t hwnd)')
+  private getWindow = this.user.func('uintptr_t __stdcall GetWindow(uintptr_t hwnd, uint32_t command)')
+  private ancestor = this.user.func('uintptr_t __stdcall GetAncestor(uintptr_t hwnd, uint32_t flags)')
+  private isChildFn = this.user.func('int __stdcall IsChild(uintptr_t parent, uintptr_t child)')
+  private getWindowLong = this.user.func('int32_t __stdcall GetWindowLongW(uintptr_t hwnd, int index)')
+  private windowText = this.user.func('int __stdcall GetWindowTextW(uintptr_t hwnd, _Out_ uint8_t* text, int capacity)')
+  private setForeground = this.user.func('int __stdcall SetForegroundWindow(uintptr_t hwnd)')
+  private bringToTop = this.user.func('int __stdcall BringWindowToTop(uintptr_t hwnd)')
+  private setWindowPos = this.user.func('int __stdcall SetWindowPos(uintptr_t hwnd, uintptr_t insertAfter, int x, int y, int cx, int cy, uint32_t flags)')
+  private postMessage = this.user.func('int __stdcall PostMessageW(uintptr_t hwnd, uint32_t message, uintptr_t wParam, intptr_t lParam)')
   private foreground = this.user.func('uintptr_t __stdcall GetForegroundWindow()')
   private desktop = this.user.func('void* __stdcall OpenInputDesktop(uint32_t flags, int inherit, uint32_t access)')
   private desktopName = this.user.func('int __stdcall GetUserObjectInformationW(void* object, int index, _Out_ uint8_t* value, uint32_t length, _Out_ uint32_t* needed)')
@@ -101,14 +123,183 @@ export class WindowsIdentity {
     } catch { return null }
   }
   responsive(id: string): boolean { return !this.hung(BigInt(id)) }
-  windowShellInfo(id: string, pid: number): { shellDesktop: boolean; className: string } {
+  windowShellInfo(id: string, pid: number): {
+    shellDesktop: boolean; className: string
+    hasOwner?: boolean; isToolWindow?: boolean; enabled?: boolean; enabledPopupHwnd?: string
+    rootHwnd?: string; rootOwnerHwnd?: string; ownerHwnd?: string
+  } {
     const hwnd = BigInt(id)
     const owner = [0]
     this.assertWindowOwner(hwnd, pid, owner)
     const name = Buffer.alloc(512)
     const length = this.className(hwnd, name, name.length / 2)
     if (!length) throw new Error('无法核实目标窗口类别')
-    return { shellDesktop: hwnd === BigInt(this.shellWindow()), className: name.toString('utf16le', 0, length * 2) }
+    const rootHwnd = BigInt(this.ancestor(hwnd, GA_ROOT))
+    const rootOwnerHwnd = BigInt(this.ancestor(hwnd, GA_ROOTOWNER))
+    const ownerHwnd = BigInt(this.getWindow(hwnd, GW_OWNER))
+    const popupHwnd = BigInt(this.getWindow(hwnd, GW_ENABLEDPOPUP))
+    const exStyle = this.getWindowLong(hwnd, -20) // GWL_EXSTYLE
+    return {
+      shellDesktop: hwnd === BigInt(this.shellWindow()),
+      className: name.toString('utf16le', 0, length * 2),
+      hasOwner: ownerHwnd !== 0n,
+      isToolWindow: (exStyle & 0x00000080) !== 0,
+      enabled: Boolean(this.enabled(hwnd)),
+      ...(validHwnd(rootHwnd) ? { rootHwnd: rootHwnd.toString() } : {}),
+      ...(validHwnd(rootOwnerHwnd) ? { rootOwnerHwnd: rootOwnerHwnd.toString() } : {}),
+      ...(validHwnd(ownerHwnd) ? { ownerHwnd: ownerHwnd.toString() } : {}),
+      ...(popupHwnd !== 0n && popupHwnd !== hwnd ? { enabledPopupHwnd: popupHwnd.toString() } : {}),
+    }
+  }
+  windowFamilyInfo(id: string): {
+    alive: boolean; visible: boolean; enabled: boolean; pid: number
+    root: bigint; rootOwner: bigint; owner: bigint; enabledPopup: bigint
+    bounds: readonly [number, number, number, number]
+  } | undefined {
+    if (!/^[1-9]\d{0,19}$/.test(id)) return undefined
+    const hwnd = BigInt(id)
+    if (!validHwnd(hwnd) || !this.exists(hwnd)) return undefined
+    const pid = [0]
+    if (!this.owner(hwnd, pid) || pid[0] <= 0) return undefined
+    const previous = this.dpiContext(-4n)
+    const rect: [number, number, number, number] = [0, 0, 0, 0]
+    let boundsOk = false
+    try {
+      boundsOk = Boolean(this.bounds(hwnd, rect)) && rect[0] < rect[2] && rect[1] < rect[3]
+    } finally {
+      if (previous) this.dpiContext(previous)
+    }
+    const isVisible = Boolean(this.visible(hwnd)) && !this.minimized(hwnd) && boundsOk
+    const root = BigInt(this.ancestor(hwnd, GA_ROOT))
+    const rootOwner = BigInt(this.ancestor(hwnd, GA_ROOTOWNER))
+    const ownerHwnd = BigInt(this.getWindow(hwnd, GW_OWNER))
+    const popupHwnd = BigInt(this.getWindow(hwnd, GW_ENABLEDPOPUP))
+    return {
+      alive: true,
+      visible: isVisible,
+      enabled: Boolean(this.enabled(hwnd)),
+      pid: pid[0],
+      root,
+      rootOwner,
+      owner: ownerHwnd,
+      enabledPopup: popupHwnd,
+      bounds: rect,
+    }
+  }
+  isChildWindow(parentId: string, childId: string): boolean {
+    if (!/^[1-9]\d{0,19}$/.test(parentId) || !/^[1-9]\d{0,19}$/.test(childId)) return false
+    const parent = BigInt(parentId)
+    const child = BigInt(childId)
+    return validHwnd(parent) && validHwnd(child) && Boolean(this.isChildFn(parent, child))
+  }
+  private familyPort(): WindowFamilyPort {
+    const cache = new Map<bigint, ReturnType<WindowFamilyPort['window']>>()
+    return {
+      window: (hwnd: bigint) => {
+        if (cache.has(hwnd)) return cache.get(hwnd)
+        const info = this.windowFamilyInfo(hwnd.toString())
+        const mapped = !info || !info.alive || !info.visible
+          ? undefined
+          : {
+              pid: info.pid,
+              root: info.root,
+              rootOwner: info.rootOwner,
+              owner: info.owner,
+              enabled: info.enabled,
+              bounds: info.bounds,
+              enabledPopup: info.enabledPopup,
+            }
+        cache.set(hwnd, mapped)
+        return mapped
+      },
+      isChild: (parent: bigint, child: bigint) =>
+        validHwnd(parent) && validHwnd(child) && Boolean(this.isChildFn(parent, child)),
+      enabledPopup: (hwnd: bigint) =>
+        validHwnd(hwnd) ? BigInt(this.getWindow(hwnd, GW_ENABLEDPOPUP)) : 0n,
+      getAncestor: (hwnd: bigint, flags: number) =>
+        validHwnd(hwnd) ? BigInt(this.ancestor(hwnd, flags)) : 0n,
+      getOwner: (hwnd: bigint) =>
+        validHwnd(hwnd) ? BigInt(this.getWindow(hwnd, GW_OWNER)) : 0n,
+    }
+  }
+  isWindowInFamily(boundRootId: string, boundPid: number, targetId: string, mode: ChildWindowRouting = 'family'): boolean {
+    if (!/^[1-9]\d{0,19}$/.test(boundRootId) || !/^[1-9]\d{0,19}$/.test(targetId)) return false
+    return isHwndInFamily(this.familyPort(), BigInt(boundRootId), boundPid, BigInt(targetId), mode)
+  }
+  resolveWindowFamily(id: string, boundRootId?: string): WindowFamilyNode | undefined {
+    if (!/^[1-9]\d{0,19}$/.test(id)) return undefined
+    if (boundRootId !== undefined && !/^[1-9]\d{0,19}$/.test(boundRootId)) return undefined
+    return resolveHwndFamily(this.familyPort(), BigInt(id), boundRootId ? BigInt(boundRootId) : undefined)
+  }
+  enumVisibleTopLevel(): Array<{
+    windowId: bigint; pid: number; title: string; bounds: WindowBounds; zOrder: number
+    hasOwner: boolean; isToolWindow: boolean; enabled: boolean
+    rootOwnerHwnd?: string; ownerHwnd?: string
+  }> {
+    const previous = this.dpiContext(-4n)
+    const results: Array<{
+      windowId: bigint; pid: number; title: string; bounds: WindowBounds; zOrder: number
+      hasOwner: boolean; isToolWindow: boolean; enabled: boolean
+      rootOwnerHwnd?: string; ownerHwnd?: string
+    }> = []
+    let zOrder = 0
+    try {
+      this.enumWindows((hwnd: bigint | number) => {
+        const handle = BigInt(hwnd)
+        const order = zOrder++
+        if (!this.visible(handle) || this.minimized(handle)) return 1
+        const rect = [0, 0, 0, 0]
+        if (!this.bounds(handle, rect)) return 1
+        const bounds = decodeBounds(rect)
+        if (bounds.width <= 1 || bounds.height <= 1 || bounds.x <= -30000 || bounds.y <= -30000) return 1
+        const pid = [0]
+        if (!this.owner(handle, pid) || pid[0] <= 0) return 1
+        const titleBuf = Buffer.alloc(1024)
+        const titleLen = this.windowText(handle, titleBuf, titleBuf.length / 2)
+        const title = titleLen > 0 ? titleBuf.toString('utf16le', 0, titleLen * 2) : ''
+        const ownerHwnd = BigInt(this.getWindow(handle, GW_OWNER))
+        const rootOwnerHwnd = BigInt(this.ancestor(handle, GA_ROOTOWNER))
+        const exStyle = this.getWindowLong(handle, -20)
+        results.push({
+          windowId: handle, pid: pid[0], title, bounds, zOrder: order,
+          hasOwner: ownerHwnd !== 0n, isToolWindow: (exStyle & 0x00000080) !== 0, enabled: Boolean(this.enabled(handle)),
+          ...(validHwnd(rootOwnerHwnd) ? { rootOwnerHwnd: rootOwnerHwnd.toString() } : {}),
+          ...(validHwnd(ownerHwnd) ? { ownerHwnd: ownerHwnd.toString() } : {}),
+        })
+        return 1
+      }, 0)
+    } catch {
+      return results
+    } finally {
+      if (previous) this.dpiContext(previous)
+    }
+    return results
+  }
+  activateWindow(id: string, pid: number): void {
+    this.assertInteractive()
+    const hwnd = BigInt(id)
+    this.assertWindowOwner(hwnd, pid)
+    if (this.minimized(hwnd) || !this.visible(hwnd)) {
+      this.restore(hwnd, 9) // SW_RESTORE
+    }
+    this.setWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040) // SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+    this.bringToTop(hwnd)
+    this.setForeground(hwnd)
+  }
+  closeWindow(id: string, pid: number): void {
+    this.assertInteractive()
+    const hwnd = BigInt(id)
+    this.assertWindowOwner(hwnd, pid)
+    // Graceful WM_CLOSE only; never kills process abruptly.
+    if (!this.postMessage(hwnd, 0x0010, 0n, 0n)) {
+      throw new Error('Windows 拒绝向目标窗口发送关闭消息')
+    }
+  }
+  isWindowAliveAndVisible(id: string, pid: number): boolean {
+    const hwnd = BigInt(id)
+    const owner = [0]
+    if (!this.exists(hwnd) || !this.owner(hwnd, owner) || owner[0] !== pid) return false
+    return Boolean(this.visible(hwnd))
   }
   window(id: string, pid: number): WindowObservation {
     const previous=this.dpiContext(-4n)

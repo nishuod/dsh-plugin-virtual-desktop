@@ -1,6 +1,6 @@
 # Security policy and threat model
 
-Applies to `1.0.0-rc.2`. This release candidate is a Windows desktop execution layer with explicit authorization and evidence. It is not a VM, an application sandbox, an antivirus product or a guarantee that a model will choose a safe action.
+Applies to `1.0.0-rc.2` (and pending preview/session-history updates). This release candidate is a Windows desktop execution layer with explicit authorization and evidence. It is not a VM, an application sandbox, an antivirus product or a guarantee that a model will choose a safe action.
 
 ## Trust boundaries
 
@@ -10,7 +10,8 @@ Applies to `1.0.0-rc.2`. This release candidate is a Windows desktop execution l
 | Host → child executor | Private owned transport, connection identity, random authentication material, expected parent/child Windows session and pipe peer identity. No network listener or fallback to the main desktop. |
 | Executor → target window | Discovered opaque window ID, PID/process birth, session identity, authorized epoch, current geometry/focus and valid frame. A process name alone is insufficient. |
 | Screenshot → action | Frame ID, epoch, source, age and single-use consumption. Refresh, rebind, pause, stop, disconnect or revocation invalidates old authority. |
-| Recovery → Windows session | Only retained ownership records and the exact owned broker identity can authorize cleanup. Reset does not enumerate and kill processes by name, reset a foreign association or grant new input authority. |
+| Native PiP preview window | Local display-only viewer owned by the current authenticated broker PID/HWND. Starts hidden without activating; only owner UI controls toggle visibility; chat tools accept no arbitrary HWND, PID or window-display argument. Disables MSTSC input-handler window (`IHWindowClass`) and filters UI-thread mouse/keyboard/focus messages so preview cannot bypass input authorization, including while paused or revoked. |
+| Recovery → Windows session | Only retained ownership records and the exact owned broker identity can authorize cleanup. Reset does not enumerate and kill processes by name, reset a foreign association or grant new input authority. Session-history checkpoints are advisory only and never restore bindings, frames, epochs or grants. |
 | Application command → executable | Fixed app-command allowlists and argument construction. No user-supplied shell command, arbitrary executable command path or arbitrary argv passthrough. |
 
 PiP uses the current Windows account in a distinct child session. Files, application settings, network access and account privileges remain shared. A malicious local process running as the same user, an administrator, a compromised operating system, a compromised dependency or an application that lies about UIA is outside this boundary. The model and application content are untrusted when selecting actions.
@@ -31,7 +32,7 @@ The plugin refuses unsupported platforms, unknown/extra schema fields, invalid o
 
 Application launch accepts a validated local absolute `.exe` path and no caller-supplied arguments. UNC/device paths, path traversal and command-line concatenation are rejected by the launch/command validators. A program's elevation prompt or cross-session single-instance behavior does not grant permission to follow it.
 
-The privacy helper is a fixed internal read-only Windows PowerShell script with decimal HWND/PID input, a fixed executable location, bounded output and timeout. It is not exposed as a command-execution tool. Image encoding remains in the worker. See [PRIVACY.md](docs/PRIVACY.md) for masking and data flow.
+The privacy helper is a fixed internal read-only Windows PowerShell script with decimal HWND/PID input, a fixed executable location, bounded output and timeout. It is not exposed as a command-execution tool. Image encoding remains in the worker. See [PRIVACY.md](PRIVACY.md) for masking and data flow.
 
 ## VMware app commands
 
@@ -47,8 +48,9 @@ The watchdog revokes a lost connection and attempts owned teardown. Active, orph
 
 Password detection relies on accurate application UIA information. Agreement between UIA and HWND physical coordinates is insufficient to verify bitmap pixel alignment; live review found displaced selective masks. Production therefore blocks the entire frame and rejects input whenever a password region or configured exclusion rectangle exists, a title blacklist matches, or the privacy scan is incomplete. Password/exclusion cases report `sensitive-geometry-unverified`. There is no public tool/configuration bypass to selective masking. This intentionally makes sensitive windows unavailable rather than claiming their local geometry has been solved.
 
-Window discovery metadata and ordinary text remain observable after the owner grants access. Applications that do not expose password semantics can still reveal sensitive content. Screenshots or UIA can be sent to the configured model through Harness, and stop cannot retract content already sent. See [PRIVACY.md](docs/PRIVACY.md).
+Window discovery metadata and ordinary text remain observable after the owner grants access. Applications that do not expose password semantics can still reveal sensitive content. Screenshots or UIA can be sent to the configured model through Harness, and stop cannot retract content already sent. See [PRIVACY.md](PRIVACY.md).
 
 ## Reporting a vulnerability
 
 Use [GitHub private vulnerability reporting](https://github.com/nishuod/dsh-plugin-virtual-desktop/security/advisories/new). Include the plugin version and build hash, the Windows version, a minimal reproduction and the authorization boundary involved. Review any attachments and remove credentials, personal data and private screen contents before sharing.
+

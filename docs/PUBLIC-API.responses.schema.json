@@ -58,6 +58,205 @@
             "blocked"
           ]
         },
+        "preview": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "hwnd": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "rect": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "y": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "hwnd": {
+                  "type": "null"
+                },
+                "rect": {
+                  "type": "null"
+                },
+                "hint": {
+                  "type": "string",
+                  "const": "预览未打开：点击 Harness 右下角「打开画中画预览」（快捷键 Alt+Shift+V）后在面板内开启，也可批准调用 desktop_open_preview；若该按钮不可见，请先收起遮挡它的面板"
+                },
+                "nextTool": {
+                  "type": "string",
+                  "enum": [
+                    "desktop_open_preview",
+                    "desktop_get_diagnostics"
+                  ]
+                },
+                "nextToolArgs": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "no-session",
+                    "no-binding",
+                    "window-missing",
+                    "not-top-level",
+                    "owner-mismatch",
+                    "hidden",
+                    "minimized",
+                    "cloaked",
+                    "off-monitor",
+                    "invalid-rect",
+                    "dpi-error",
+                    "probe-error"
+                  ]
+                },
+                "droppedCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect",
+                "hint",
+                "nextTool"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "childSessionHistory": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "never-connected"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "connected"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "released"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "const": "session-lost"
+                },
+                "lastConnectionId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "lastChildSessionId": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lostAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+                },
+                "hint": {
+                  "type": "string"
+                },
+                "nextTool": {
+                  "type": "string",
+                  "const": "desktop_open_child_session"
+                }
+              },
+              "required": [
+                "state",
+                "lastConnectionId",
+                "lastChildSessionId",
+                "lostAt",
+                "hint",
+                "nextTool"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
         "nextTool": {
           "anyOf": [
             {
@@ -81,15 +280,18 @@
         "desktop",
         "pipProfile",
         "childStartPermission",
+        "preview",
+        "childSessionHistory",
         "nextTool",
         "guidance",
         "completionPolicy"
       ],
       "additionalProperties": false
     },
-    "ChildSessionReset": {
-      "oneOf": [
-        {
+    "OpenChildSession": {
+      "type": "object",
+      "properties": {
+        "state": {
           "type": "object",
           "properties": {
             "backend": {
@@ -98,11 +300,14 @@
             },
             "isolated": {
               "type": "boolean",
-              "const": false
+              "const": true
             },
             "status": {
               "type": "string",
-              "const": "stopped"
+              "enum": [
+                "observing",
+                "enabled"
+              ]
             },
             "epoch": {
               "type": "integer",
@@ -124,6 +329,20 @@
                     },
                     "responsive": {
                       "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     },
                     "id": {
                       "type": "string",
@@ -198,8 +417,1565 @@
                   "type": "boolean"
                 },
                 "clipboard": {
+                  "type": "boolean"
+                },
+                "autonomousTask": {
                   "type": "boolean",
                   "const": false
+                }
+              },
+              "required": [
+                "windowCapture",
+                "desktopCapture",
+                "regionCapture",
+                "clipboard",
+                "autonomousTask"
+              ],
+              "additionalProperties": false
+            },
+            "windowDiscovery": {
+              "type": "object",
+              "properties": {
+                "sdkSelection": {
+                  "type": "object",
+                  "properties": {
+                    "notCandidate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "candidateNotInRaw": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "observedStates": {
+                      "type": "object",
+                      "properties": {
+                        "notVisible": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minimized": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invalidBounds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "otherOrUnknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "notVisible",
+                        "minimized",
+                        "invalidBounds",
+                        "otherOrUnknown"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "notCandidate",
+                    "candidateNotInRaw",
+                    "observedStates",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "rawTopLevel": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sdkCandidates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "workerEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sessionEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "systemSurfaces": {
+                  "maxItems": 150,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pid": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "image": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "pid",
+                      "image",
+                      "title",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "filtered": {
+                  "type": "object",
+                  "properties": {
+                    "missingPid": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "minimized": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "invalidBounds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "systemSurface": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedWindow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "missingPid",
+                    "minimized",
+                    "invalidBounds",
+                    "blockedProcess",
+                    "systemSurface",
+                    "unverifiedProcess",
+                    "unverifiedWindow",
+                    "limit"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "sampledAt",
+                "rawTopLevel",
+                "sdkCandidates",
+                "workerEligible",
+                "filtered"
+              ],
+              "additionalProperties": false
+            },
+            "connectionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "parentSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "childSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pipDisplay": {
+              "type": "object",
+              "properties": {
+                "requested": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "actual": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "const": "wts-client-display"
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requested",
+                "actual",
+                "source",
+                "sampledAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "backend",
+            "isolated",
+            "status",
+            "epoch",
+            "window",
+            "foregroundAllowed",
+            "inputMode",
+            "lastResult",
+            "capabilities",
+            "parentSessionId",
+            "childSessionId"
+          ],
+          "additionalProperties": false
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "imagePath": {
+                "type": "string",
+                "maxLength": 32768
+              },
+              "windowClass": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "responsive": {
+                "type": "boolean"
+              },
+              "hasOwner": {
+                "type": "boolean"
+              },
+              "isToolWindow": {
+                "type": "boolean"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "zOrder": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "app": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "pid": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "app",
+              "pid",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "preview": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "hwnd": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "rect": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "y": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "hwnd": {
+                  "type": "null"
+                },
+                "rect": {
+                  "type": "null"
+                },
+                "hint": {
+                  "type": "string",
+                  "const": "预览未打开：点击 Harness 右下角「打开画中画预览」（快捷键 Alt+Shift+V）后在面板内开启，也可批准调用 desktop_open_preview；若该按钮不可见，请先收起遮挡它的面板"
+                },
+                "nextTool": {
+                  "type": "string",
+                  "enum": [
+                    "desktop_open_preview",
+                    "desktop_get_diagnostics"
+                  ]
+                },
+                "nextToolArgs": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "no-session",
+                    "no-binding",
+                    "window-missing",
+                    "not-top-level",
+                    "owner-mismatch",
+                    "hidden",
+                    "minimized",
+                    "cloaked",
+                    "off-monitor",
+                    "invalid-rect",
+                    "dpi-error",
+                    "probe-error"
+                  ]
+                },
+                "droppedCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect",
+                "hint",
+                "nextTool"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "previewAutoRestored": {
+          "type": "boolean"
+        },
+        "previewRestoreReason": {
+          "type": "string"
+        },
+        "previewRestoreHint": {
+          "type": "string"
+        },
+        "nextTool": {
+          "type": "string",
+          "enum": [
+            "desktop_open_application",
+            "desktop_open_preview"
+          ]
+        },
+        "nextToolArgs": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "guidance": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "windows",
+        "preview"
+      ],
+      "additionalProperties": false
+    },
+    "OpenPreview": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "connectionId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "mounted": {
+          "type": "boolean",
+          "const": true
+        },
+        "already": {
+          "type": "boolean"
+        },
+        "hwnd": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "rect": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "y": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "width": {
+              "type": "integer",
+              "exclusiveMinimum": 1,
+              "maximum": 9007199254740991
+            },
+            "height": {
+              "type": "integer",
+              "exclusiveMinimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "additionalProperties": false
+        },
+        "preview": {
+          "type": "object",
+          "properties": {
+            "mounted": {
+              "type": "boolean",
+              "const": true
+            },
+            "hwnd": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "rect": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "width": {
+                  "type": "integer",
+                  "exclusiveMinimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "height": {
+                  "type": "integer",
+                  "exclusiveMinimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "mounted",
+            "hwnd",
+            "rect"
+          ],
+          "additionalProperties": false
+        },
+        "nextTool": {
+          "type": "string",
+          "enum": [
+            "desktop_get_screenshot",
+            "desktop_get_windows"
+          ]
+        }
+      },
+      "required": [
+        "operationId",
+        "connectionId",
+        "mounted",
+        "already",
+        "hwnd",
+        "rect",
+        "preview",
+        "nextTool"
+      ],
+      "additionalProperties": false
+    },
+    "WindowControl": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "activate",
+            "close",
+            "dismiss_dialog"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "activated",
+            "closed",
+            "close-requested",
+            "no-dialog"
+          ]
+        },
+        "windowId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "pid": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "state": {
+          "type": "object",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "enum": [
+                "windows-attended",
+                "windows-child-session"
+              ]
+            },
+            "isolated": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "disabled",
+                "observing",
+                "enabled",
+                "pausing",
+                "paused",
+                "stopping",
+                "stopped",
+                "failed"
+              ]
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "imagePath": {
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "windowClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "responsive": {
+                      "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "app",
+                    "pid",
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "foregroundAllowed": {
+              "type": "boolean"
+            },
+            "inputMode": {
+              "type": "string",
+              "const": "ask-each-action"
+            },
+            "lastResult": {
+              "type": "string"
+            },
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "windowCapture": {
+                  "type": "boolean"
+                },
+                "desktopCapture": {
+                  "type": "boolean"
+                },
+                "regionCapture": {
+                  "type": "boolean"
+                },
+                "clipboard": {
+                  "type": "boolean"
+                },
+                "autonomousTask": {
+                  "type": "boolean",
+                  "const": false
+                }
+              },
+              "required": [
+                "windowCapture",
+                "desktopCapture",
+                "regionCapture",
+                "clipboard",
+                "autonomousTask"
+              ],
+              "additionalProperties": false
+            },
+            "windowDiscovery": {
+              "type": "object",
+              "properties": {
+                "sdkSelection": {
+                  "type": "object",
+                  "properties": {
+                    "notCandidate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "candidateNotInRaw": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "observedStates": {
+                      "type": "object",
+                      "properties": {
+                        "notVisible": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minimized": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invalidBounds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "otherOrUnknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "notVisible",
+                        "minimized",
+                        "invalidBounds",
+                        "otherOrUnknown"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "notCandidate",
+                    "candidateNotInRaw",
+                    "observedStates",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "rawTopLevel": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sdkCandidates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "workerEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sessionEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "systemSurfaces": {
+                  "maxItems": 150,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pid": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "image": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "pid",
+                      "image",
+                      "title",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "filtered": {
+                  "type": "object",
+                  "properties": {
+                    "missingPid": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "minimized": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "invalidBounds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "systemSurface": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedWindow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "missingPid",
+                    "minimized",
+                    "invalidBounds",
+                    "blockedProcess",
+                    "systemSurface",
+                    "unverifiedProcess",
+                    "unverifiedWindow",
+                    "limit"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "sampledAt",
+                "rawTopLevel",
+                "sdkCandidates",
+                "workerEligible",
+                "filtered"
+              ],
+              "additionalProperties": false
+            },
+            "connectionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "parentSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "childSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pipDisplay": {
+              "type": "object",
+              "properties": {
+                "requested": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "actual": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "const": "wts-client-display"
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requested",
+                "actual",
+                "source",
+                "sampledAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "backend",
+            "isolated",
+            "status",
+            "epoch",
+            "window",
+            "foregroundAllowed",
+            "inputMode",
+            "lastResult",
+            "capabilities"
+          ],
+          "additionalProperties": false
+        },
+        "nextTool": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "operationId",
+        "action",
+        "outcome",
+        "message",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "Clipboard": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "refused"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "hasText": {
+          "type": "boolean"
+        },
+        "byteLength": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "operationId",
+        "op",
+        "outcome",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "Wait": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "window"
+            },
+            "matched": {
+              "type": "boolean"
+            },
+            "elapsedMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "polls": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "type": "object",
+              "properties": {
+                "imagePath": {
+                  "type": "string",
+                  "maxLength": 32768
+                },
+                "windowClass": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "responsive": {
+                  "type": "boolean"
+                },
+                "hasOwner": {
+                  "type": "boolean"
+                },
+                "isToolWindow": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "zOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "app": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "pid": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "app",
+                "pid",
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            },
+            "windowsCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "mode",
+            "matched",
+            "elapsedMs",
+            "polls",
+            "windowsCount"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "idle"
+            },
+            "stable": {
+              "type": "boolean"
+            },
+            "changed": {
+              "type": "boolean"
+            },
+            "elapsedMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "polls": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "imagePath": {
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "windowClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "responsive": {
+                      "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "app",
+                    "pid",
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "mode",
+            "stable",
+            "changed",
+            "elapsedMs",
+            "polls",
+            "window"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ChildSessionReset": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "const": "windows-child-session"
+            },
+            "isolated": {
+              "type": "boolean",
+              "const": false
+            },
+            "status": {
+              "type": "string",
+              "const": "stopped"
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "imagePath": {
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "windowClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "responsive": {
+                      "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "app",
+                    "pid",
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "foregroundAllowed": {
+              "type": "boolean"
+            },
+            "inputMode": {
+              "type": "string",
+              "const": "ask-each-action"
+            },
+            "lastResult": {
+              "type": "string"
+            },
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "windowCapture": {
+                  "type": "boolean"
+                },
+                "desktopCapture": {
+                  "type": "boolean"
+                },
+                "regionCapture": {
+                  "type": "boolean"
+                },
+                "clipboard": {
+                  "type": "boolean"
                 },
                 "autonomousTask": {
                   "type": "boolean",
@@ -473,6 +2249,20 @@
                     "responsive": {
                       "type": "boolean"
                     },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "id": {
                       "type": "string",
                       "format": "uuid",
@@ -546,8 +2336,7 @@
                   "type": "boolean"
                 },
                 "clipboard": {
-                  "type": "boolean",
-                  "const": false
+                  "type": "boolean"
                 },
                 "autonomousTask": {
                   "type": "boolean",
@@ -851,6 +2640,20 @@
                 "responsive": {
                   "type": "boolean"
                 },
+                "hasOwner": {
+                  "type": "boolean"
+                },
+                "isToolWindow": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "zOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "id": {
                   "type": "string",
                   "format": "uuid",
@@ -925,8 +2728,7 @@
                   "type": "boolean"
                 },
                 "clipboard": {
-                  "type": "boolean",
-                  "const": false
+                  "type": "boolean"
                 },
                 "autonomousTask": {
                   "type": "boolean",
@@ -1203,6 +3005,20 @@
                 "responsive": {
                   "type": "boolean"
                 },
+                "hasOwner": {
+                  "type": "boolean"
+                },
+                "isToolWindow": {
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "zOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "id": {
                   "type": "string",
                   "format": "uuid",
@@ -1277,8 +3093,7 @@
                   "type": "boolean"
                 },
                 "clipboard": {
-                  "type": "boolean",
-                  "const": false
+                  "type": "boolean"
                 },
                 "autonomousTask": {
                   "type": "boolean",
@@ -1635,17 +3450,6 @@
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
-        "status": {
-          "type": "string",
-          "enum": [
-            "ready",
-            "needs_review",
-            "app_error",
-            "instance_conflict",
-            "timed_out",
-            "unknown"
-          ]
-        },
         "stage": {
           "type": "string"
         },
@@ -1659,6 +3463,142 @@
           "type": "string",
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "needs_review",
+            "app_error",
+            "instance_conflict",
+            "timed_out",
+            "unknown"
+          ]
+        },
+        "preview": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "hwnd": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                },
+                "rect": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "y": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mounted": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "hwnd": {
+                  "type": "null"
+                },
+                "rect": {
+                  "type": "null"
+                },
+                "hint": {
+                  "type": "string",
+                  "const": "预览未打开：点击 Harness 右下角「打开画中画预览」（快捷键 Alt+Shift+V）后在面板内开启，也可批准调用 desktop_open_preview；若该按钮不可见，请先收起遮挡它的面板"
+                },
+                "nextTool": {
+                  "type": "string",
+                  "enum": [
+                    "desktop_open_preview",
+                    "desktop_get_diagnostics"
+                  ]
+                },
+                "nextToolArgs": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "no-session",
+                    "no-binding",
+                    "window-missing",
+                    "not-top-level",
+                    "owner-mismatch",
+                    "hidden",
+                    "minimized",
+                    "cloaked",
+                    "off-monitor",
+                    "invalid-rect",
+                    "dpi-error",
+                    "probe-error"
+                  ]
+                },
+                "droppedCount": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "mounted",
+                "hwnd",
+                "rect",
+                "hint",
+                "nextTool"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "previewAutoRestored": {
+          "type": "boolean"
+        },
+        "previewRestoreReason": {
+          "type": "string"
+        },
+        "previewRestoreHint": {
+          "type": "string"
         },
         "childSessionId": {
           "type": "integer",
@@ -1688,6 +3628,20 @@
             },
             "responsive": {
               "type": "boolean"
+            },
+            "hasOwner": {
+              "type": "boolean"
+            },
+            "isToolWindow": {
+              "type": "boolean"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "zOrder": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "id": {
               "type": "string",
@@ -1735,6 +3689,9 @@
           "additionalProperties": false
         },
         "reused": {
+          "type": "boolean"
+        },
+        "paused": {
           "type": "boolean"
         },
         "pipDisplay": {
@@ -1847,16 +3804,1368 @@
         },
         "nextTool": {
           "type": "string"
+        },
+        "nextToolArgs": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
         }
       },
       "required": [
         "operationId",
-        "status",
         "stage",
         "path",
-        "message"
+        "message",
+        "status",
+        "preview"
       ],
       "additionalProperties": false
+    },
+    "TaskStatus": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "enum": [
+                "windows-attended",
+                "windows-child-session"
+              ]
+            },
+            "isolated": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "disabled",
+                "observing",
+                "enabled",
+                "pausing",
+                "paused",
+                "stopping",
+                "stopped",
+                "failed"
+              ]
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "imagePath": {
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "windowClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "responsive": {
+                      "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "app",
+                    "pid",
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "foregroundAllowed": {
+              "type": "boolean"
+            },
+            "inputMode": {
+              "type": "string",
+              "const": "ask-each-action"
+            },
+            "lastResult": {
+              "type": "string"
+            },
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "windowCapture": {
+                  "type": "boolean"
+                },
+                "desktopCapture": {
+                  "type": "boolean"
+                },
+                "regionCapture": {
+                  "type": "boolean"
+                },
+                "clipboard": {
+                  "type": "boolean"
+                },
+                "autonomousTask": {
+                  "type": "boolean",
+                  "const": false
+                }
+              },
+              "required": [
+                "windowCapture",
+                "desktopCapture",
+                "regionCapture",
+                "clipboard",
+                "autonomousTask"
+              ],
+              "additionalProperties": false
+            },
+            "windowDiscovery": {
+              "type": "object",
+              "properties": {
+                "sdkSelection": {
+                  "type": "object",
+                  "properties": {
+                    "notCandidate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "candidateNotInRaw": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "observedStates": {
+                      "type": "object",
+                      "properties": {
+                        "notVisible": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minimized": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invalidBounds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "otherOrUnknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "notVisible",
+                        "minimized",
+                        "invalidBounds",
+                        "otherOrUnknown"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "notCandidate",
+                    "candidateNotInRaw",
+                    "observedStates",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "rawTopLevel": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sdkCandidates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "workerEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sessionEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "systemSurfaces": {
+                  "maxItems": 150,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pid": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "image": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "pid",
+                      "image",
+                      "title",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "filtered": {
+                  "type": "object",
+                  "properties": {
+                    "missingPid": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "minimized": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "invalidBounds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "systemSurface": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedWindow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "missingPid",
+                    "minimized",
+                    "invalidBounds",
+                    "blockedProcess",
+                    "systemSurface",
+                    "unverifiedProcess",
+                    "unverifiedWindow",
+                    "limit"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "sampledAt",
+                "rawTopLevel",
+                "sdkCandidates",
+                "workerEligible",
+                "filtered"
+              ],
+              "additionalProperties": false
+            },
+            "connectionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "parentSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "childSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pipDisplay": {
+              "type": "object",
+              "properties": {
+                "requested": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "actual": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "const": "wts-client-display"
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requested",
+                "actual",
+                "source",
+                "sampledAt"
+              ],
+              "additionalProperties": false
+            },
+            "childInputPermission": {
+              "type": "string",
+              "enum": [
+                "ask",
+                "session-grant",
+                "blocked"
+              ]
+            },
+            "task": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "preview": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "mounted": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "hwnd": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,19}$"
+                    },
+                    "rect": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "y": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "mounted",
+                    "hwnd",
+                    "rect"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mounted": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "hwnd": {
+                      "type": "null"
+                    },
+                    "rect": {
+                      "type": "null"
+                    },
+                    "hint": {
+                      "type": "string",
+                      "const": "预览未打开：点击 Harness 右下角「打开画中画预览」（快捷键 Alt+Shift+V）后在面板内开启，也可批准调用 desktop_open_preview；若该按钮不可见，请先收起遮挡它的面板"
+                    },
+                    "nextTool": {
+                      "type": "string",
+                      "enum": [
+                        "desktop_open_preview",
+                        "desktop_get_diagnostics"
+                      ]
+                    },
+                    "nextToolArgs": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "no-session",
+                        "no-binding",
+                        "window-missing",
+                        "not-top-level",
+                        "owner-mismatch",
+                        "hidden",
+                        "minimized",
+                        "cloaked",
+                        "off-monitor",
+                        "invalid-rect",
+                        "dpi-error",
+                        "probe-error"
+                      ]
+                    },
+                    "droppedCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "mounted",
+                    "hwnd",
+                    "rect",
+                    "hint",
+                    "nextTool"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "childSessionHistory": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "never-connected"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "connected"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "released"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "session-lost"
+                    },
+                    "lastConnectionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "lastChildSessionId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lostAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+                    },
+                    "hint": {
+                      "type": "string"
+                    },
+                    "nextTool": {
+                      "type": "string",
+                      "const": "desktop_open_child_session"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "lastConnectionId",
+                    "lastChildSessionId",
+                    "lostAt",
+                    "hint",
+                    "nextTool"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "backend",
+            "isolated",
+            "status",
+            "epoch",
+            "window",
+            "foregroundAllowed",
+            "inputMode",
+            "lastResult",
+            "capabilities",
+            "childInputPermission",
+            "task",
+            "preview",
+            "childSessionHistory"
+          ],
+          "additionalProperties": {}
+        },
+        {
+          "type": "object",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "enum": [
+                "windows-attended",
+                "windows-child-session"
+              ]
+            },
+            "isolated": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string",
+              "const": "session-lost"
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "window": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "imagePath": {
+                      "type": "string",
+                      "maxLength": 32768
+                    },
+                    "windowClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "responsive": {
+                      "type": "boolean"
+                    },
+                    "hasOwner": {
+                      "type": "boolean"
+                    },
+                    "isToolWindow": {
+                      "type": "boolean"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "zOrder": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 512
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "height": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "app",
+                    "pid",
+                    "x",
+                    "y",
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "foregroundAllowed": {
+              "type": "boolean"
+            },
+            "inputMode": {
+              "type": "string",
+              "const": "ask-each-action"
+            },
+            "lastResult": {
+              "type": "string"
+            },
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "windowCapture": {
+                  "type": "boolean"
+                },
+                "desktopCapture": {
+                  "type": "boolean"
+                },
+                "regionCapture": {
+                  "type": "boolean"
+                },
+                "clipboard": {
+                  "type": "boolean"
+                },
+                "autonomousTask": {
+                  "type": "boolean",
+                  "const": false
+                }
+              },
+              "required": [
+                "windowCapture",
+                "desktopCapture",
+                "regionCapture",
+                "clipboard",
+                "autonomousTask"
+              ],
+              "additionalProperties": false
+            },
+            "windowDiscovery": {
+              "type": "object",
+              "properties": {
+                "sdkSelection": {
+                  "type": "object",
+                  "properties": {
+                    "notCandidate": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "candidateNotInRaw": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "observedStates": {
+                      "type": "object",
+                      "properties": {
+                        "notVisible": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "minimized": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invalidBounds": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "otherOrUnknown": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "notVisible",
+                        "minimized",
+                        "invalidBounds",
+                        "otherOrUnknown"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 512
+                    }
+                  },
+                  "required": [
+                    "notCandidate",
+                    "candidateNotInRaw",
+                    "observedStates",
+                    "note"
+                  ],
+                  "additionalProperties": false
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "rawTopLevel": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sdkCandidates": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "workerEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sessionEligible": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "systemSurfaces": {
+                  "maxItems": 150,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pid": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "image": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "pid",
+                      "image",
+                      "title",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "filtered": {
+                  "type": "object",
+                  "properties": {
+                    "missingPid": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "minimized": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "invalidBounds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blockedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "systemSurface": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedProcess": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "unverifiedWindow": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "missingPid",
+                    "minimized",
+                    "invalidBounds",
+                    "blockedProcess",
+                    "systemSurface",
+                    "unverifiedProcess",
+                    "unverifiedWindow",
+                    "limit"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "sampledAt",
+                "rawTopLevel",
+                "sdkCandidates",
+                "workerEligible",
+                "filtered"
+              ],
+              "additionalProperties": false
+            },
+            "connectionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "parentSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "childSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pipDisplay": {
+              "type": "object",
+              "properties": {
+                "requested": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 32768
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "actual": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 32768
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "type": "string",
+                  "const": "wts-client-display"
+                },
+                "sampledAt": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requested",
+                "actual",
+                "source",
+                "sampledAt"
+              ],
+              "additionalProperties": false
+            },
+            "childInputPermission": {
+              "type": "string",
+              "enum": [
+                "ask",
+                "session-grant",
+                "blocked"
+              ]
+            },
+            "task": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": {}
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "preview": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "mounted": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "hwnd": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,19}$"
+                    },
+                    "rect": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "y": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "width": {
+                          "type": "integer",
+                          "exclusiveMinimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 1,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "mounted",
+                    "hwnd",
+                    "rect"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mounted": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "hwnd": {
+                      "type": "null"
+                    },
+                    "rect": {
+                      "type": "null"
+                    },
+                    "hint": {
+                      "type": "string",
+                      "const": "预览未打开：点击 Harness 右下角「打开画中画预览」（快捷键 Alt+Shift+V）后在面板内开启，也可批准调用 desktop_open_preview；若该按钮不可见，请先收起遮挡它的面板"
+                    },
+                    "nextTool": {
+                      "type": "string",
+                      "enum": [
+                        "desktop_open_preview",
+                        "desktop_get_diagnostics"
+                      ]
+                    },
+                    "nextToolArgs": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "no-session",
+                        "no-binding",
+                        "window-missing",
+                        "not-top-level",
+                        "owner-mismatch",
+                        "hidden",
+                        "minimized",
+                        "cloaked",
+                        "off-monitor",
+                        "invalid-rect",
+                        "dpi-error",
+                        "probe-error"
+                      ]
+                    },
+                    "droppedCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "mounted",
+                    "hwnd",
+                    "rect",
+                    "hint",
+                    "nextTool"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "childSessionHistory": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "never-connected"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "connected"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "released"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "const": "session-lost"
+                    },
+                    "lastConnectionId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "lastChildSessionId": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "lostAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+                    },
+                    "hint": {
+                      "type": "string"
+                    },
+                    "nextTool": {
+                      "type": "string",
+                      "const": "desktop_open_child_session"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "lastConnectionId",
+                    "lastChildSessionId",
+                    "lostAt",
+                    "hint",
+                    "nextTool"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "lastConnectionId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "lastChildSessionId": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "lostAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+            },
+            "hint": {
+              "type": "string"
+            },
+            "nextTool": {
+              "type": "string",
+              "const": "desktop_open_child_session"
+            }
+          },
+          "required": [
+            "backend",
+            "isolated",
+            "status",
+            "epoch",
+            "window",
+            "foregroundAllowed",
+            "inputMode",
+            "lastResult",
+            "capabilities",
+            "childInputPermission",
+            "task",
+            "preview",
+            "childSessionHistory",
+            "lastConnectionId",
+            "lastChildSessionId",
+            "lostAt",
+            "hint",
+            "nextTool"
+          ],
+          "additionalProperties": {}
+        }
+      ]
     },
     "Screenshot": {
       "anyOf": [
@@ -1869,7 +5178,15 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "windowId": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "epoch": {
               "type": "integer",
@@ -1923,7 +5240,8 @@
                   "enum": [
                     "available",
                     "limited",
-                    "unavailable"
+                    "unavailable",
+                    "omitted"
                   ]
                 },
                 "scope": {
@@ -2210,6 +5528,10 @@
                             "type": "string",
                             "const": "visual"
                           },
+                          "stable": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "confidence": {
                             "type": "number",
                             "minimum": 0,
@@ -2232,6 +5554,7 @@
                           "name",
                           "controlType",
                           "basis",
+                          "stable",
                           "confidence"
                         ],
                         "additionalProperties": false
@@ -2410,7 +5733,15 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "windowId": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "epoch": {
               "type": "integer",
@@ -2464,7 +5795,8 @@
                   "enum": [
                     "available",
                     "limited",
-                    "unavailable"
+                    "unavailable",
+                    "omitted"
                   ]
                 },
                 "scope": {
@@ -2751,6 +6083,10 @@
                             "type": "string",
                             "const": "visual"
                           },
+                          "stable": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "confidence": {
                             "type": "number",
                             "minimum": 0,
@@ -2773,6 +6109,7 @@
                           "name",
                           "controlType",
                           "basis",
+                          "stable",
                           "confidence"
                         ],
                         "additionalProperties": false
@@ -2995,6 +6332,19 @@
             "message": {
               "type": "string"
             },
+            "frameReusable": {
+              "type": "boolean"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "deprecated": {
+              "type": "boolean"
+            },
+            "replacement": {
+              "type": "string",
+              "maxLength": 100
+            },
             "coordinates": {
               "type": "string",
               "enum": [
@@ -3151,6 +6501,7 @@
                         "WM_MOUSE_MESSAGES",
                         "WM_KEY_MESSAGES",
                         "WM_MOUSEWHEEL",
+                        "WM_MOUSEHWHEEL",
                         "EM_REPLACESEL",
                         "pointer"
                       ]
@@ -3427,7 +6778,15 @@
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
                     "windowId": {
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "epoch": {
                       "type": "integer",
@@ -3481,7 +6840,8 @@
                           "enum": [
                             "available",
                             "limited",
-                            "unavailable"
+                            "unavailable",
+                            "omitted"
                           ]
                         },
                         "scope": {
@@ -3768,6 +7128,10 @@
                                     "type": "string",
                                     "const": "visual"
                                   },
+                                  "stable": {
+                                    "type": "boolean",
+                                    "const": true
+                                  },
                                   "confidence": {
                                     "type": "number",
                                     "minimum": 0,
@@ -3790,6 +7154,7 @@
                                   "name",
                                   "controlType",
                                   "basis",
+                                  "stable",
                                   "confidence"
                                 ],
                                 "additionalProperties": false
@@ -3967,7 +7332,15 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "windowId": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "epoch": {
               "type": "integer",
@@ -4021,7 +7394,8 @@
                   "enum": [
                     "available",
                     "limited",
-                    "unavailable"
+                    "unavailable",
+                    "omitted"
                   ]
                 },
                 "scope": {
@@ -4308,6 +7682,10 @@
                             "type": "string",
                             "const": "visual"
                           },
+                          "stable": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "confidence": {
                             "type": "number",
                             "minimum": 0,
@@ -4330,6 +7708,7 @@
                           "name",
                           "controlType",
                           "basis",
+                          "stable",
                           "confidence"
                         ],
                         "additionalProperties": false
@@ -4494,6 +7873,19 @@
             "message": {
               "type": "string"
             },
+            "frameReusable": {
+              "type": "boolean"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "deprecated": {
+              "type": "boolean"
+            },
+            "replacement": {
+              "type": "string",
+              "maxLength": 100
+            },
             "coordinates": {
               "type": "string",
               "enum": [
@@ -4650,6 +8042,7 @@
                         "WM_MOUSE_MESSAGES",
                         "WM_KEY_MESSAGES",
                         "WM_MOUSEWHEEL",
+                        "WM_MOUSEHWHEEL",
                         "EM_REPLACESEL",
                         "pointer"
                       ]

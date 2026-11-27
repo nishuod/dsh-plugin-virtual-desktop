@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import sharp from 'sharp'
 import { WindowsBackgroundInput, type BackgroundInputPort } from '../src/background-input.ts'
+import { projectTargetBounds, suggestedTargets } from '../src/accessibility-targets.ts'
 import { frameSchema, receiptSchema } from '../src/native-contract.ts'
 import { NativeRuntime, type DriverPort, type IdentityPort } from '../src/native-runtime.ts'
 
@@ -109,7 +110,11 @@ test('10-frame replay marks the rc.2 observed jitter, refuses both old coordinat
         assert.equal(result.nextTool,'desktop_click_target')
         assert.deepEqual(result.evidence?.at(-1)?.bboxEvidence,target.bboxEvidence)
         assert.equal(f.deliveries(),priorDeliveries)
-        await assert.rejects(f.runtime.execute({...operation,operationId:randomUUID(),action:click}),/已用于输入/)
+        // VD-01: Pre-dispatch refusal keeps the frame reusable for corrected input, while repeating
+        // the same unstable coordinate click is still refused with zero deliveries.
+        const repeatedRefusal = receiptSchema.parse(await f.runtime.execute({...operation,operationId:randomUUID(),action:click}))
+        assert.equal(repeatedRefusal.outcome,'refused')
+        assert.equal(f.deliveries(),priorDeliveries)
       } else {
         assert.equal(result.outcome,'delivered')
         assert.equal(result.hitTest?.class,'HTMINBUTTON')
@@ -118,4 +123,164 @@ test('10-frame replay marks the rc.2 observed jitter, refuses both old coordinat
     }
   }
   assert.equal(f.sdkCalls(),0)
+})
+
+test('projectTargetBounds rejects degenerate dimensions and suggestedTargets excludes uncaptured controls', () => {
+  const ok = { x: 10, y: 10, width: 100, height: 40 }
+  assert.equal(projectTargetBounds(ok, { x: 0, y: 0, width: 2, height: 200 }, { width: 200, height: 200 }, { x: 0, y: 0, width: 200, height: 200 }, { width: 200, height: 200 }), undefined)
+  assert.equal(projectTargetBounds(ok, { x: 0, y: 0, width: 202, height: 202 }, { width: 0, height: 200 }, { x: 0, y: 0, width: 200, height: 200 }, { width: 200, height: 200 }), undefined)
+  assert.equal(projectTargetBounds(ok, { x: 0, y: 0, width: 202, height: 202 }, { width: 200, height: 200 }, { x: 0, y: 0, width: 0, height: 200 }, { width: 200, height: 200 }), undefined)
+  assert.equal(projectTargetBounds(ok, { x: 0, y: 0, width: 202, height: 202 }, { width: 200, height: 200 }, { x: 0, y: 0, width: 200, height: 200 }, { width: 0, height: 200 }), undefined)
+
+  const targets = suggestedTargets([
+    { name: 'CapturedBtn', controlType: 'Button', enabled: true, bounds: { x: 20, y: 20, width: 80, height: 30 } },
+    { name: 'PopupBtn', controlType: 'Button', enabled: true, bounds: { x: 30, y: 60, width: 80, height: 30 }, uncaptured: true, sourceHwnd: '999' },
+  ], { x: 0, y: 0, width: 402, height: 302 }, { width: 400, height: 300 }, { x: 0, y: 0, width: 400, height: 300 }, { width: 400, height: 300 })
+  assert.equal(targets.length, 1)
+  assert.equal(targets[0].name, 'CapturedBtn')
+})
+
+test('NativeRuntime removes uncaptured owned-popup controls from suggestedTargets, targetAliases, and frame.tree', async t => {
+  const png = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#334455' } }).png().toBuffer()
+  const rect = { x: 100, y: 100, width: 402, height: 302, foreground: '1' }
+  let sdkCalls = 0
+  const driver: DriverPort = {
+    listWindows: async () => ({ windows: [{ windowId: 1n, pid: 42, title: 'Main', appName: 'Fixture', bounds: rect, isOnScreen: true }] }),
+    getWindowState: async () => ({
+      pid: 42, windowId: 1n, screenshotFrameValid: true, windowBounds: rect,
+      images: [{ mimeType: 'image/png', dataBase64: png.toString('base64') }],
+      treeMarkdown: '[id=10] Button "MainBtn"\n[id=11] Button "PopupBtn"',
+      elements: [
+        { elementIndex: 10n, elementToken: '10', role: 'Button', depth: 1, label: 'MainBtn', frame: { x: 20, y: 20, w: 80, h: 30 } },
+        { elementIndex: 11n, elementToken: '11', role: 'Button', depth: 1, label: 'PopupBtn', frame: { x: 200, y: 200, w: 80, h: 30 } },
+      ],
+    }),
+    getDesktopState: async () => { throw new Error('unused') },
+    callTool: async () => { sdkCalls++; return { isError: false, text: 'ok', rawJson: '{}', images: [] } },
+    shutdown: async () => {},
+  }
+  const identity: IdentityPort = {
+    assertInteractive() {},
+    process: () => ({ birth: 'b1', image: 'fixture.exe' }),
+    window: () => rect,
+    windowShellInfo: () => ({ shellDesktop: false, className: 'Fixture' }),
+    rawTopLevelCount: () => 1,
+    acquireLease: () => () => {},
+    movePointer() {},
+  }
+  const runtime = new NativeRuntime(
+    { frameAgeMs: 60000, maxDimension: 400, imageBytes: 100000 },
+    identity, () => driver, undefined, true, undefined,
+    async () => ({
+      complete: true,
+      passwordRegions: [],
+      ownedPopupTargets: 1,
+      targets: [
+        { name: 'MainBtn', controlType: 'Button', enabled: true, bounds: { x: 120, y: 120, width: 80, height: 30 } },
+      ],
+      uncapturedTargets: [
+        { name: 'PopupBtn', controlType: 'Button', enabled: true, bounds: { x: 300, y: 300, width: 80, height: 30 }, sourceHwnd: '999', uncaptured: true },
+      ],
+    }),
+  )
+  t.after(() => runtime.pause(true))
+  await runtime.enable()
+  const [w] = await runtime.listWindows()
+  await runtime.select(w.id, false)
+
+  const frame = frameSchema.parse(await runtime.capture())
+  assert.equal(frame.accessibility?.suggestedTargets?.some(tgt => tgt.name === 'PopupBtn'), false)
+  assert.equal(frame.tree.includes('PopupBtn'), false)
+  assert.equal(frame.tree.includes('MainBtn'), true)
+  assert.match(frame.accessibility?.guidance ?? '', /附属弹窗控件/)
+
+  const refusedByAlias = await runtime.execute({
+    operationId: randomUUID(), frameId: frame.id, epoch: frame.epoch,
+    action: { type: 'click', x: 0, y: 0, target: { id: '11' } },
+  })
+  assert.equal(refusedByAlias.outcome, 'refused')
+  assert.equal(refusedByAlias.frameReusable, true)
+  assert.equal(sdkCalls, 0)
+})
+
+test('filterUncapturedControls preserves captured "Save As" when uncaptured has substring "Save" (Case A & Case B)', async t => {
+  const png = await sharp({ create: { width: 400, height: 300, channels: 3, background: '#334455' } }).png().toBuffer()
+  const rect = { x: 100, y: 100, width: 402, height: 302, foreground: '1' }
+
+  const runCase = async (
+    treeMarkdown: string,
+    captured: Array<{ name: string; controlType: string; enabled: boolean; bounds: Rect }>,
+    uncaptured: Array<{ name: string; controlType: string; enabled: boolean; bounds: Rect; sourceHwnd: string; uncaptured: true }>,
+  ) => {
+    const driver: DriverPort = {
+      listWindows: async () => ({ windows: [{ windowId: 1n, pid: 42, title: 'Main', appName: 'Fixture', bounds: rect, isOnScreen: true }] }),
+      getWindowState: async () => ({
+        pid: 42, windowId: 1n, screenshotFrameValid: true, windowBounds: rect,
+        images: [{ mimeType: 'image/png', dataBase64: png.toString('base64') }],
+        treeMarkdown,
+      }),
+      getDesktopState: async () => { throw new Error('unused') },
+      callTool: async () => ({ isError: false, text: 'ok', rawJson: '{}', images: [] }),
+      shutdown: async () => {},
+    }
+    const identity: IdentityPort = {
+      assertInteractive() {},
+      process: () => ({ birth: 'b1', image: 'fixture.exe' }),
+      window: () => rect,
+      windowShellInfo: () => ({ shellDesktop: false, className: 'Fixture' }),
+      rawTopLevelCount: () => 1,
+      acquireLease: () => () => {},
+      movePointer() {},
+    }
+    const runtime = new NativeRuntime(
+      { frameAgeMs: 60000, maxDimension: 400, imageBytes: 100000 },
+      identity, () => driver, undefined, true, undefined,
+      async () => ({
+        complete: true,
+        passwordRegions: [],
+        ownedPopupTargets: uncaptured.length,
+        targets: captured,
+        uncapturedTargets: uncaptured,
+      }),
+    )
+    t.after(() => runtime.pause(true))
+    await runtime.enable()
+    const [w] = await runtime.listWindows()
+    await runtime.select(w.id, false)
+    return frameSchema.parse(await runtime.capture())
+  }
+
+  // Case A: Substring collision — [id=15] Button "Save As" must remain when uncaptured has Button "Save"
+  const frameA = await runCase(
+    '[id=15] Button "Save As"\n[id=16] Button "弹窗计数"',
+    [{ name: 'Save As', controlType: 'Button', enabled: true, bounds: { x: 120, y: 120, width: 80, height: 30 } }],
+    [
+      { name: 'Save', controlType: 'Button', enabled: true, bounds: { x: 300, y: 300, width: 80, height: 30 }, sourceHwnd: '999', uncaptured: true },
+      { name: '弹窗计数', controlType: 'Button', enabled: true, bounds: { x: 300, y: 340, width: 80, height: 30 }, sourceHwnd: '999', uncaptured: true },
+    ],
+  )
+  assert.equal(frameA.tree, '[id=15] Button "Save As"')
+  assert.deepEqual(frameA.accessibility?.suggestedTargets?.map(x => x.name), ['Save As'])
+
+  // Case B: Quota theft — [id=15] "Save As" must not steal quota from [id=17] "Save", while trailing uncaptured [id=18] "Save" is dropped
+  const frameB = await runCase(
+    '[id=15] Button "Save As"\n[id=17] Button "Save"\n[id=18] Button "Save"',
+    [
+      { name: 'Save As', controlType: 'Button', enabled: true, bounds: { x: 120, y: 120, width: 80, height: 30 } },
+      { name: 'Save', controlType: 'Button', enabled: true, bounds: { x: 210, y: 120, width: 80, height: 30 } },
+    ],
+    [
+      { name: 'Save', controlType: 'Button', enabled: true, bounds: { x: 300, y: 300, width: 80, height: 30 }, sourceHwnd: '999', uncaptured: true },
+    ],
+  )
+  assert.equal(frameB.tree, '[id=15] Button "Save As"\n[id=17] Button "Save"')
+  assert.deepEqual(frameB.accessibility?.suggestedTargets?.map(x => x.name), ['Save As', 'Save'])
+
+  // Unquoted fallback safety: unquoted "Button Save As" must not match uncaptured "Save", while "Button Save" is dropped
+  const frameUnquoted = await runCase(
+    '[id=15] Button Save As\n[id=16] Button Save',
+    [{ name: 'Save As', controlType: 'Button', enabled: true, bounds: { x: 120, y: 120, width: 80, height: 30 } }],
+    [{ name: 'Save', controlType: 'Button', enabled: true, bounds: { x: 300, y: 300, width: 80, height: 30 }, sourceHwnd: '999', uncaptured: true }],
+  )
+  assert.equal(frameUnquoted.tree, '[id=15] Button Save As')
 })

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,7 +7,7 @@ using System.Text.Json;
 
 internal sealed class ChildSessionBroker(string runDirectory, int parentSessionId)
 {
-    private const int StartupSeconds = 60;
+    private const int StartupSeconds = 55;
     private const int MaxConfigBytes = 16 * 1024;
     private const string PipePrefix = @"\\.\pipe\";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -66,7 +67,7 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
                 ApplicationConfiguration.Initialize();
                 var status = new StatusFile(Path.Combine(runDirectory, "viewer-status.json"), parentSessionId);
                 status.Write("starting");
-                using var viewer = new Viewer(status, logoffOnClose: true);
+                using var viewer = new Viewer(status, logoffOnClose: true, managedPreview: true);
                 viewer.SessionVerified += id => {
                     OwnedSessionRecovery.Record(runDirectory, parentSessionId, id);
                     session.TrySetResult(id);
@@ -82,7 +83,11 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
                         Stop("The Child Session preview was closed.");
                     endpoint.Dispose();
                 };
-                viewer.Shown += (_, _) => transport = Task.Run(() => RunTransport(viewer, endpoint));
+                viewer.Shown += (_, _) =>
+                {
+                    var previewHwnd = unchecked((ulong)viewer.Handle.ToInt64()).ToString(CultureInfo.InvariantCulture);
+                    transport = Task.Run(() => RunTransport(viewer, endpoint, previewHwnd));
+                };
                 Application.Run(viewer);
             }
             finally
@@ -140,7 +145,7 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
         return 1;
     }
 
-    private async Task RunTransport(Viewer viewer, NamedPipeServerStream endpoint)
+    private async Task RunTransport(Viewer viewer, NamedPipeServerStream endpoint, string previewHwnd)
     {
         var token = stopping.Token;
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -163,7 +168,7 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
             var actualDisplay = Sessions.GetClientDisplay(childId);
             WriteEvent(stdout, new
             {
-                @event = "ready", parentSessionId, childSessionId = childId,
+                @event = "ready", parentSessionId, childSessionId = childId, previewHwnd,
                 pipDisplay = new
                 {
                     requested = new Sessions.DisplayResolution(RdpControl.RequestedDesktopWidth, RdpControl.RequestedDesktopHeight),
@@ -184,7 +189,10 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
         }
         catch (OperationCanceledException)
         {
-            Stop("The child-session bridge did not authenticate before the startup deadline.");
+            var detail = ReadStartupFailureSummary(runDirectory);
+            Stop(string.IsNullOrEmpty(detail)
+                ? "The child-session bridge did not authenticate before the startup deadline."
+                : $"The child-session bridge did not authenticate before the startup deadline ({detail}).");
         }
         catch (Exception error)
         {
@@ -196,7 +204,7 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
             endpoint.Dispose();
             if (viewer.IsHandleCreated && !viewer.IsDisposed)
             {
-                try { viewer.BeginInvoke((Action)viewer.Close); }
+                try { viewer.BeginInvoke((Action)viewer.CloseForShutdown); }
                 catch (InvalidOperationException) { }
             }
         }
@@ -265,34 +273,63 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
 
     public static int StartBridge(string directory, string nonce, string parent, string broker)
     {
+        string? run = null;
+        var stage = "validate-args";
+        var currentSessionId = -1;
+        var parsedParentId = -1;
         try
         {
-            var run = GetRunDirectory(directory);
+            run = GetRunDirectory(directory);
             if (!ValidNonce(nonce) || !int.TryParse(parent, out var parentId) || parentId <= 0 ||
                 !int.TryParse(broker, out var brokerId) || brokerId <= 0)
+            {
+                WriteBridgeDiag(run, stage, "Invalid bridge startup arguments.", currentSessionId, parsedParentId);
                 return 2;
+            }
+            parsedParentId = parentId;
             using var current = Process.GetCurrentProcess();
+            currentSessionId = current.SessionId;
             if (current.SessionId <= 0 || current.SessionId == parentId)
+            {
+                WriteBridgeDiag(run, "verify-child-session", "Bridge did not land in a distinct child session.", currentSessionId, parentId);
                 return 2;
+            }
 
-            using var brokerProcess = Process.GetProcessById(brokerId);
-            if (brokerProcess.SessionId != parentId)
+            stage = "verify-broker-process";
+            // Verify parent broker liveness and session via NtQuerySystemInformation
+            // (Process.GetProcessById -> SessionId/ProcessName) without calling OpenProcess,
+            // because a Medium-integrity filtered admin token cannot OpenProcess an
+            // elevated High-integrity parent broker even with PROCESS_QUERY_LIMITED_INFORMATION.
+            if (!IsBrokerAliveInSession(brokerId, parentId))
+            {
+                WriteBridgeDiag(run, stage, "Parent broker process could not be verified in the parent session.", currentSessionId, parentId);
                 return 2;
+            }
 
+            stage = "wait-binding";
             var bindingPath = Path.Combine(run, "broker-binding.json");
             var clock = Stopwatch.StartNew();
             while (!File.Exists(bindingPath))
             {
-                if (brokerProcess.HasExited || clock.Elapsed.TotalSeconds >= StartupSeconds)
+                var brokerAlive = IsBrokerAliveInSession(brokerId, parentId);
+                if (!brokerAlive || clock.Elapsed.TotalSeconds >= StartupSeconds)
+                {
+                    WriteBridgeDiag(run, stage, !brokerAlive ? "Parent broker exited before binding was written." : "Timed out waiting for broker-binding.json.", currentSessionId, parentId);
                     return 1;
+                }
                 Thread.Sleep(100);
             }
+            stage = "verify-binding";
             var binding = ReadSmallJson<Binding>(bindingPath);
             if (binding.Version != 1 || binding.ParentSessionId != parentId ||
                 binding.ChildSessionId != current.SessionId || !MatchesNonce(binding.Nonce, nonce) ||
-                brokerProcess.HasExited)
+                !IsBrokerAliveInSession(brokerId, parentId))
+            {
+                WriteBridgeDiag(run, stage, "Broker binding validation failed or parent broker exited.", currentSessionId, parentId);
                 return 2;
+            }
 
+            stage = "spawn-node-bridge";
             var config = ReadConfig(run);
             var start = new ProcessStartInfo(config.NodePath)
             {
@@ -314,16 +351,22 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
             applications.Configure(start);
             using var worker = Process.Start(start);
             if (worker is null)
+            {
+                WriteBridgeDiag(run, stage, "Failed to spawn Node bridge worker.", currentSessionId, parentId);
                 return 1;
+            }
             if (worker.SessionId != current.SessionId)
             {
                 worker.Kill(entireProcessTree: true);
+                WriteBridgeDiag(run, stage, "Spawned Node bridge worker landed outside the child session.", currentSessionId, parentId);
                 return 2;
             }
             return applications.Run(worker);
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            if (run is not null)
+                WriteBridgeDiag(run, stage, $"{error.GetType().Name}: {error.Message}", currentSessionId, parsedParentId);
             return 1;
         }
     }
@@ -414,6 +457,89 @@ internal sealed class ChildSessionBroker(string runDirectory, int parentSessionI
             stream.Write(line);
             stream.Write(Newline);
             stream.Flush();
+        }
+    }
+
+    private static void WriteBridgeDiag(string runDirectory, string stage, string message, int childSessionId, int parentSessionId)
+    {
+        try
+        {
+            var sanitized = message.Length > 240 ? message[..240] : message;
+            var payload = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                stage,
+                message = sanitized,
+                childSessionId,
+                parentSessionId,
+                updatedAt = DateTimeOffset.UtcNow
+            }, Json);
+            var path = Path.Combine(runDirectory, "bridge-startup.json");
+            var temp = $"{path}.{Environment.ProcessId}.tmp";
+            File.WriteAllBytes(temp, payload);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            // Diagnostic breadcrumbs must never alter bridge exit semantics.
+        }
+    }
+
+    private static string ReadStartupFailureSummary(string runDirectory)
+    {
+        var parts = new List<string>();
+        TryReadJsonField(Path.Combine(runDirectory, "viewer-status.json"), "state", "viewer", parts);
+        TryReadJsonStage(Path.Combine(runDirectory, "bridge-startup.json"), "bridge", parts);
+        TryReadJsonStage(Path.Combine(runDirectory, "bridge-node-startup.json"), "nodeBridge", parts);
+        return string.Join("; ", parts);
+    }
+
+    private static void TryReadJsonField(string path, string field, string label, List<string> parts)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            var info = new FileInfo(path);
+            if (info.Length <= 0 || info.Length > 4096) return;
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            if (doc.RootElement.TryGetProperty(field, out var prop) && prop.GetString() is { Length: > 0 } val)
+                parts.Add($"{label}={val}");
+        }
+        catch { }
+    }
+
+    private static void TryReadJsonStage(string path, string label, List<string> parts)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            var info = new FileInfo(path);
+            if (info.Length <= 0 || info.Length > 4096) return;
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+            var root = doc.RootElement;
+            var stage = root.TryGetProperty("stage", out var s) ? s.GetString() : null;
+            var code = root.TryGetProperty("code", out var c) ? c.GetString() : null;
+            var msg = root.TryGetProperty("message", out var m) ? m.GetString() : null;
+            var piece = string.Join(":", new[] { stage, code, msg }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (piece.Length > 180) piece = piece[..180];
+            if (!string.IsNullOrWhiteSpace(piece))
+                parts.Add($"{label}={piece}");
+        }
+        catch { }
+    }
+
+    private static bool IsBrokerAliveInSession(int pid, int expectedSessionId)
+    {
+        if (pid <= 0 || expectedSessionId <= 0)
+            return false;
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.SessionId == expectedSessionId &&
+                string.Equals(process.ProcessName, "ChildSessionHost", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 

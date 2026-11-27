@@ -1,6 +1,6 @@
 # External application readiness — rc.1
 
-2026-11-15, Windows x64. Evidence JSON and console log. Probe: `node tests/external-application.live.mjs --allow-owned-apps` after building.
+2026-11-15, Windows x64. [Evidence JSON](../evidence/rc1-external-applications-live.json) and [console log](../evidence/rc1-external-applications-live.log). Probe: `node tests/external-application.live.mjs --allow-owned-apps` after building.
 
 The probe used the actual installed executable paths, one newly owned child session per application. It refused any pre-existing association and reset each owned session before proceeding. It sent no input or VM commands. Exported evidence contains hashes and aggregate metadata, not screenshot pixels, window titles, document text or UIA target names. Final Windows child association was null; all three resets returned stopped.
 

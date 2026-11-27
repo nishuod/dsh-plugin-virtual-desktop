@@ -43,7 +43,7 @@ test('real Cordis registers and executes the canonical diagnostic tool, then dra
     })
     assert.deepEqual(result.value?.pipProfile, {
       backend: 'windows-child-session', isolated: true,
-      capabilities: { windowCapture: true, desktopCapture: false, regionCapture: true, clipboard: false, autonomousTask: false },
+      capabilities: { windowCapture: true, desktopCapture: true, regionCapture: true, clipboard: true, autonomousTask: false },
     })
     assert.equal(result.value?.nextTool, 'desktop_open_child_session')
     assert.equal(result.value?.desktop.window, null)
@@ -114,6 +114,16 @@ test('generated strict Gateway and Client codecs agree; malformed args are rejec
     assert.equal(receipt.state, 'idle')
     assert.deepEqual(receipt.releasedPids, [])
     await assert.rejects(ctx.typertGateway.invoke({ ...reset, args: { operationId, pid: process.pid } }))
+    const previewArgs = { connectionId: randomUUID() }
+    const getPreview = { ...request, method: 'getPreviewStatus', args: previewArgs }
+    const previewMethod = remote.methods['virtualDesktop/getPreviewStatus']
+    const closed = previewMethod.result.create().parse(await ctx.typertGateway.invoke(getPreview))
+    assert.deepEqual({ mounted: closed.mounted, hwnd: closed.hwnd, rect: closed.rect },
+      { mounted: false, hwnd: null, rect: null })
+    await assert.rejects(ctx.typertGateway.invoke({ ...getPreview, args: { connectionId: 'invalid' } }))
+    const showPreview = { ...request, method: 'setPreviewVisible', args: { ...previewArgs, visible: true } }
+    await assert.rejects(ctx.typertGateway.invoke(showPreview), /没有已核实的预览窗口/)
+    await assert.rejects(ctx.typertGateway.invoke({ ...showPreview, args: { ...showPreview.args, hwnd: '123456' } }))
     await peer.dispose()
   } finally { await ctx.fiber.dispose() }
 })
@@ -128,6 +138,10 @@ test('Remote rejects a non-owner even when called from an admitted peer', async 
     assert.equal(remoteErrorOf(child)?.code, 'virtual-desktop/owner-required')
     const launch = await scoped.virtualDesktop.launchChildApplication('C:\\Apps\\fixture.exe',randomUUID(),randomUUID(),1,new AbortController().signal).catch(error=>error)
     assert.equal(remoteErrorOf(launch)?.code,'virtual-desktop/owner-required')
+    const connectionId = randomUUID()
+    const preview = await scoped.virtualDesktop.setPreviewVisible(connectionId, true, AbortSignal.timeout(1000)).catch(error => error)
+    assert.equal(remoteErrorOf(preview)?.code, 'virtual-desktop/owner-required')
+    assert.equal(ctx.virtualDesktop.previewStatus(connectionId).mounted, false)
     const service=ctx.virtualDesktop as any
     const originalAbort=service.applicationAbort
     const stop=await scoped.virtualDesktop.control('stop',new AbortController().signal).catch(error=>error)

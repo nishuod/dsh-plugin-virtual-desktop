@@ -35,8 +35,40 @@
         }
       },
       "additionalProperties": false
+    },
+    "allowLaunchArgs": {
+      "default": false,
+      "type": "boolean"
+    },
+    "launchAllowedRoots": {
+      "maxItems": 32,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "redactionMode": {
+      "default": "mask",
+      "type": "string",
+      "enum": [
+        "mask",
+        "fold",
+        "none"
+      ]
+    },
+    "childWindowRouting": {
+      "default": "family",
+      "type": "string",
+      "enum": [
+        "family",
+        "strict"
+      ]
+    },
+    "includeDeprecatedTools": {
+      "default": true,
+      "type": "boolean"
     }
   },
   "additionalProperties": {},
-  "title": "Desktop visual candidate configuration"
+  "title": "Desktop plugin configuration"
 }

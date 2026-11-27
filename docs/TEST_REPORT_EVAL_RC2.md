@@ -1,7 +1,5 @@
 # rc.2 Windows 实机评测
 
-本报告摘录受控实机运行结果。原始诊断、日志及截图保留在测试环境。
-
 ## 改前证据
 
 旧 runner 在 Windows 子会话中完成 15 条，跳过其余 5 条。跳过项为 Notepad、Calculator、VMware 列表、VMware 恢复及真实 HWND 被不同 PID 重用的情形。旧运行没有覆盖视觉候选、附件失败或密码遮蔽。逐项证据见 `evidence/rc1-eval-live.json` 及 [rc.1 报告](TEST_REPORT_EVAL_RC1.md)。

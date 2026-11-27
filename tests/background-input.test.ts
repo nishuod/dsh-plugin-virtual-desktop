@@ -39,10 +39,12 @@ test('background keys send explicit down/up to the owned focus HWND; Ctrl state 
   assert.equal(f.calls.at(-1)?.[2],27n)
 })
 
-test('all and only the documented unmodified keys and Ctrl letters enter the child whitelist',()=>{
-  for(const key of ['enter','return','esc','escape','tab','backspace','left','right','up','down','space','home','end','pageup','pagedown','f5']) assert.ok(childKey(key,[]),key)
-  for(const key of ['a','Z'])assert.ok(childKey(key,['ctrl']))
-  for(const [key,modifiers]of [['f4',['alt']],['tab',['alt']],['escape',['ctrl']],['f5',['ctrl']],['a',[]],['a',['ctrl','ctrl']],['a',['ctrl','shift']]]as const)assert.equal(childKey(key,modifiers),undefined)
+test('all and only the documented unmodified keys and safe Ctrl/Shift combos enter the child whitelist',()=>{
+  for(const key of ['enter','return','esc','escape','tab','backspace','delete','insert','left','right','up','down','space','home','end','pageup','pagedown','f1','f5','f12']) assert.ok(childKey(key,[]),key)
+  for(const key of ['a','Z','1','enter','tab','backspace','delete','home','end'])assert.ok(childKey(key,['ctrl']),`ctrl+${key}`)
+  assert.ok(childKey('a',['ctrl','shift']))
+  assert.ok(childKey('tab',['shift']))
+  for(const [key,modifiers]of [['f4',['alt']],['tab',['alt']],['escape',['ctrl']],['f5',['ctrl']],['a',[]],['a',['ctrl','ctrl']],['f4',['ctrl','shift']]]as const)assert.equal(childKey(key,modifiers),undefined)
 })
 test('standard EDIT text keys include character translation and Ctrl+A uses only fixed select-all',()=>{
   const f=fixture();f.port.standardEdit=hwnd=>hwnd===child

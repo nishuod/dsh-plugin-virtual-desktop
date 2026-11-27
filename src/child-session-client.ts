@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { assertSupportedPlatform } from './platform.ts'
+import type { OwnedPreviewWindow } from './preview-status.ts'
 import { MAX_NATIVE_BYTES, nativeReplySchema, nativeRequestSchema, pipDisplaySchema, type PipDisplay } from './native-contract.ts'
 import { NativeTransportError } from './native-client.ts'
 import { vmwareCommandTransportSchema } from './vmware-command.ts'
@@ -17,6 +18,7 @@ const readySchema = z.strictObject({
   parentSessionId: z.int().positive(),
   childSessionId: z.int().positive(),
   pipDisplay: pipDisplaySchema.optional(),
+  previewHwnd: z.string().regex(/^[1-9][0-9]{0,19}$/).optional(),
 }).refine(event => event.parentSessionId !== event.childSessionId)
 const errorSchema = z.strictObject({ event: z.literal('error'), message: z.string().max(1000),
   association: z.enum(['active', 'orphan', 'unknown']).optional(), reason: z.string().max(100).optional(), retryAfterMs: z.int().positive().optional(), nextTool: z.string().max(100).optional() })
@@ -42,7 +44,13 @@ export interface ChildSessionIdentity {
 /** Private stdio to the Windows companion, which verifies the other end of its pipe. */
 export class ChildSessionClient {
   private originalBrokerPid?: number
+  private previewHwnd?: string
   private cleanupConfirmed = false
+  get ownedPreviewWindow(): OwnedPreviewWindow | undefined {
+    if (this.failure || this.closing || !this.identity || !this.previewHwnd ||
+        !this.process?.pid || this.process.exitCode !== null || this.process.signalCode !== null) return undefined
+    return { pid: this.process.pid, hwnd: this.previewHwnd }
+  }
   get ownedBrokerPid(): number | undefined { return this.originalBrokerPid }
   get isCleanupConfirmed(): boolean { return this.cleanupConfirmed }
   private process?: BrokerProcess
@@ -143,7 +151,8 @@ export class ChildSessionClient {
       this.fail(message, details); return
     }
     if (this.ready) {
-      const { event: _event, ...identity } = readySchema.parse(raw)
+      const { event: _event, previewHwnd, ...identity } = readySchema.parse(raw)
+      this.previewHwnd = previewHwnd
       const ready = this.ready
       this.ready = undefined
       this.identity = identity

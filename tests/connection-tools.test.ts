@@ -12,6 +12,7 @@ import sharp from 'sharp'
 import type { VirtualDesktopController } from '../src/controller.ts'
 import type { DesktopFrame, DesktopRuntimeState, DesktopWindow } from '../src/native-contract.ts'
 import { registerNativeTools } from '../src/native-tools.ts'
+import { closedPreview, panelUnavailableHint, previewHint, type PreviewStatus } from '../src/preview-status.ts'
 
 const open = 'desktop_open_child_session'
 const list = 'desktop_get_windows'
@@ -58,7 +59,7 @@ async function harness(t: TestContext, options: Options = {}) {
     x: 0, y: 0, width: 10, height: 10,
   }
   const fake = { state: options.initial ?? runtimeState(), windows: [target], afterStatus: undefined as (() => void) | undefined }
-  const calls = { child: 0, local: 0, launch: 0, select: [] as [string, number][], capture: 0, execute:0, restore:0, saved: 0, sandbox: 0 }
+  const calls = { child: 0, local: 0, launch: 0, openPreview: 0, select: [] as [string, number][], capture: 0, execute:0, restore:0, saved: 0, sandbox: 0 }
   const requests: ApprovalRequest[] = []
   const permissions: TestPermissions = { ...options.permissions }
   const agent = {
@@ -115,7 +116,24 @@ async function harness(t: TestContext, options: Options = {}) {
     apply(inner) { inner.provide('attachments', attachmentStore) },
   })
   else ctx.provide('attachments', attachmentStore)
+  const previews = new Map<string, PreviewStatus>()
+  const previewBehavior = { unavailable: false, mountRect: { x: 8, y: 16, width: 640, height: 480 }, hwnd: '471001' }
   const service = {
+    previewStatus: (connectionId?: string) => previews.get(connectionId ?? "") ?? closedPreview(connectionId && fake.state.connectionId === connectionId ? 'desktop_open_preview' : 'desktop_get_diagnostics'),
+    openPreviewApproved: async (connectionId: string, operationId: string, hasBoundWindow: boolean) => {
+      const existing = previews.get(connectionId)
+      const nextTool = hasBoundWindow ? 'desktop_get_screenshot' : 'desktop_get_windows'
+      if (existing?.mounted) {
+        return { operationId, connectionId, mounted: true, already: true, hwnd: existing.hwnd, rect: existing.rect, preview: existing, nextTool }
+      }
+      calls.openPreview++
+      if (previewBehavior.unavailable) {
+        throw Object.assign(new Error(panelUnavailableHint), { reason: 'panel-unavailable', hint: panelUnavailableHint, nextTool: 'desktop_get_diagnostics' })
+      }
+      const mounted: PreviewStatus = { mounted: true, hwnd: previewBehavior.hwnd, rect: previewBehavior.mountRect }
+      previews.set(connectionId, mounted)
+      return { operationId, connectionId, mounted: true, already: false, hwnd: mounted.hwnd, rect: mounted.rect, preview: mounted, nextTool }
+    },
     restoreWindowApproved:async(id:string,pid:number,connectionId:string,epoch:number)=>{
       assert.equal(id,fake.state.window?.id);assert.equal(pid,fake.state.window?.pid)
       assert.equal(connectionId,fake.state.connectionId);assert.equal(epoch,fake.state.epoch)
@@ -136,7 +154,7 @@ async function harness(t: TestContext, options: Options = {}) {
       calls.child++
       signal.throwIfAborted()
       if (options.enableError) throw options.enableError
-      fake.state = connectedState()
+      fake.state = { ...connectedState(), ...(fake.state.connectionId ? {connectionId: fake.state.connectionId} : {}) }
       return structuredClone(fake.state)
     },
     enableLocal: async () => { calls.local++; throw new Error('Test forbids host fallback') },
@@ -172,7 +190,7 @@ async function harness(t: TestContext, options: Options = {}) {
     assert.equal(results[0].callId, id)
     return { id, result: results[0].result }
   }
-  return { execute, requests, fake, target, calls, agent, permissions }
+  return { execute, requests, fake, target, calls, agent, permissions, previews, previewBehavior }
 }
 
 function toolText(result: { content: readonly { type: string; text?: string }[] }): string {
@@ -186,7 +204,8 @@ test('chat opens PiP, discovers an opaque window, binds it once, and obtains a D
   assert.equal(f.calls.child, 1)
   assert.equal(f.calls.local, 0)
   assert.equal(f.fake.state.window, null)
-  assert.deepEqual(JSON.parse(toolText(opened.result)), { state: connectedState(), windows: [f.target] })
+  assert.deepEqual(JSON.parse(toolText(opened.result)), { state: connectedState(), windows: [f.target],
+    preview: closedPreview(), nextTool: 'desktop_open_preview', nextToolArgs: {} })
   assert.equal(f.requests[0].toolName, open)
   assert.equal(f.requests[0].callId, opened.id)
   assert.equal(f.requests[0].agent, f.agent)
@@ -217,6 +236,24 @@ test('chat opens PiP, discovers an opaque window, binds it once, and obtains a D
   assert.equal(f.calls.saved, 1)
   assert.ok(screenshot.content.some(block => block.type === 'image'))
   assert.equal(f.requests.length, 2)
+})
+
+test('opening a child session reports only the mounted preview for that connection', async t => {
+  const connectionId = randomUUID(), otherConnection = randomUUID()
+  const visible = { mounted: true, hwnd: '471001', rect: { x: 8, y: 16, width: 640, height: 480 } } as const
+  const f = await harness(t, { initial: { ...connectedState(), connectionId } })
+  const receipt = async () => {
+    const { result } = await f.execute(open)
+    assert.equal(result.isError, false, toolText(result))
+    return JSON.parse(toolText(result)).preview
+  }
+  f.previews.set(otherConnection, visible)
+  const closed = closedPreview('desktop_open_preview')
+  assert.deepEqual(await receipt(), closed)
+  f.previews.set(connectionId, visible)
+  assert.deepEqual(await receipt(), visible)
+  f.previews.delete(connectionId)
+  assert.deepEqual(await receipt(), closed)
 })
 
 test('chat screenshot in the production Cordis fiber reaches the attachment store', async t => {
@@ -512,5 +549,87 @@ test('restore has independent permission and connection identity checks without 
     assert.equal(f.calls.restore,['full','ask'].includes(mode)?1:0)
     assert.equal(f.calls.capture,0)
     assert.equal(f.requests.length,mode==='ask'?1:0)
+  })
+})
+
+test('R2 desktop_open_preview enforces no-session, approval/denied, panel-unavailable, idempotency and keeps session state intact', async t => {
+  // 1. Disconnected -> no-session + nextTool=desktop_open_child_session without asking approval
+  await t.test('no-session', async t => {
+    const f = await harness(t)
+    const { result } = await f.execute('desktop_open_preview', { operationId: randomUUID() })
+    assert.equal(result.isError, true)
+    const body = JSON.parse(toolText(result))
+    assert.equal(body.reason, 'no-session')
+    assert.equal(body.mounted, false)
+    assert.equal(body.nextTool, 'desktop_open_child_session')
+    assert.equal(f.requests.length, 0)
+    assert.equal(f.calls.openPreview, 0)
+  })
+
+  // 2. Connected + approval denied -> reason=denied without mounting
+  await t.test('denied', async t => {
+    const connectionId = randomUUID()
+    const f = await harness(t, { initial: { ...connectedState(), connectionId }, approve: () => 'rejected' })
+    const { result } = await f.execute('desktop_open_preview', { operationId: randomUUID() })
+    assert.equal(result.isError, true)
+    const body = JSON.parse(toolText(result))
+    assert.equal(body.reason, 'denied')
+    assert.equal(body.mounted, false)
+    assert.equal(body.nextTool, 'desktop_get_diagnostics')
+    assert.equal(body.hint, previewHint)
+    assert.equal(f.requests.length, 1)
+    assert.equal(f.calls.openPreview, 0)
+  })
+
+  // 3. Connected + never-ask without full access -> reason=denied
+  await t.test('blocked-never-ask', async t => {
+    const connectionId = randomUUID()
+    const f = await harness(t, { initial: { ...connectedState(), connectionId }, permissions: { ...fullNever, mode: 'workspace-write' } })
+    const { result } = await f.execute('desktop_open_preview', { operationId: randomUUID() })
+    assert.equal(result.isError, true)
+    const body = JSON.parse(toolText(result))
+    assert.equal(body.reason, 'denied')
+    assert.equal(body.mounted, false)
+    assert.equal(f.calls.openPreview, 0)
+  })
+
+  // 4. Connected + authorized -> mounts once, repeat call returns already=true without recreating window, state/epoch/window unchanged
+  await t.test('mount-and-idempotent-repeat', async t => {
+    const connectionId = randomUUID()
+    const f = await harness(t, { initial: { ...connectedState(), connectionId, status: 'enabled', window: f_window() } })
+    function f_window() { return { id: randomUUID(), app: 'fixture.exe', title: 'Fixture', pid: 4321, x: 0, y: 0, width: 100, height: 100 } }
+    const snapshotBefore = structuredClone(f.fake.state)
+    const op1 = randomUUID()
+    const first = (await f.execute('desktop_open_preview', { operationId: op1 })).result
+    assert.equal(first.isError, false, toolText(first))
+    const body1 = JSON.parse(toolText(first))
+    assert.equal(body1.mounted, true)
+    assert.equal(body1.already, false)
+    assert.equal(body1.hwnd, '471001')
+    assert.equal(body1.nextTool, 'desktop_get_screenshot')
+    assert.equal(f.calls.openPreview, 1)
+    assert.deepEqual(f.fake.state, snapshotBefore)
+
+    const second = (await f.execute('desktop_open_preview', { operationId: randomUUID() })).result
+    assert.equal(second.isError, false, toolText(second))
+    const body2 = JSON.parse(toolText(second))
+    assert.equal(body2.mounted, true)
+    assert.equal(body2.already, true)
+    assert.equal(body2.hwnd, '471001')
+    assert.equal(f.calls.openPreview, 1, 'already-mounted repeat must not recreate preview window')
+  })
+
+  // 5. Panel unavailable -> honest panel-unavailable + manual hint, never fakes success
+  await t.test('panel-unavailable', async t => {
+    const connectionId = randomUUID()
+    const f = await harness(t, { initial: { ...connectedState(), connectionId }, permissions: fullNever })
+    f.previewBehavior.unavailable = true
+    const { result } = await f.execute('desktop_open_preview', { operationId: randomUUID() })
+    assert.equal(result.isError, true)
+    const body = JSON.parse(toolText(result))
+    assert.equal(body.reason, 'panel-unavailable')
+    assert.equal(body.mounted, false)
+    assert.equal(body.nextTool, 'desktop_get_diagnostics')
+    assert.equal(body.hint, panelUnavailableHint)
   })
 })

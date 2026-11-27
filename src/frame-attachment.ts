@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { redactDiagnostics, projectToolReceipt } from './redaction.ts'
+import { redactDiagnostics, projectToolReceipt, type RedactionMode } from './redaction.ts'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 
 type TextBlock = { type: 'text'; text: string }
@@ -18,7 +18,7 @@ export function attachmentFailure(error: unknown): Record<string, unknown> {
 }
 
 /** Native tool projection uses the host's durable image service exactly once. */
-export async function admitFrameResult(ctx: Pick<Context, 'get'>, raw: FrameToolResult): Promise<{
+export async function admitFrameResult(ctx: Pick<Context, 'get'>, raw: FrameToolResult, redactionMode: RedactionMode = 'mask'): Promise<{
   content: (TextBlock | { type: 'image'; attachment: ImageAttachmentRef })[]
   structuredContent?: Record<string, unknown>
 }> {
@@ -28,7 +28,7 @@ export async function admitFrameResult(ctx: Pick<Context, 'get'>, raw: FrameTool
 
   // The host supplies attachments from a sibling fiber. Cordis requires a
   // scoped lookup for this optional service when the tool fiber is mounted.
-  const metadata = projectToolReceipt(raw.structuredContent ?? {})
+  const metadata = projectToolReceipt(raw.structuredContent ?? {}, redactionMode)
   try {
     const attachments = ctx.get('attachments')
     if (!attachments) throw Object.assign(new Error('DSH 图像附件服务未挂载'), { code: 'ATTACHMENT_SERVICE_UNAVAILABLE' })

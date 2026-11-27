@@ -13,6 +13,11 @@ const manifest = JSON.parse(await readFile('package.json', 'utf8'))
 // checked by the Host compiler and must not pull the entire Agent graph into it.
 manifest.exports['.'] = { types: './lib/types/controller.d.ts', default: './lib/controller.js' }
 delete manifest.exports['./client']
+// dsh-typert-generator 0.2.2-rc.5 validates that staged manifests list the declaration map;
+// we still intentionally omit .map files and sourceMappingURL from the published package (VD-22).
+if (Array.isArray(manifest.files) && !manifest.files.includes('lib/typert.remote-client.d.ts.map')) {
+  manifest.files = [...manifest.files, 'lib/typert.remote-client.d.ts.map']
+}
 await writeFile(resolve(pkg, 'package.json'), JSON.stringify(manifest))
 // The generator identifies protocol decorators by registered package identity.
 // Register an untouched copy of the published protocol declarations as a build

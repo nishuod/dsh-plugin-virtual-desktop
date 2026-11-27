@@ -34,7 +34,7 @@ test('visual detector proposes three unlabelled card outlines within four pixels
   const result=await extractVisualTargets(bytes,client,[],{},()=>0)
   assert.equal(result.truncated,false);assert.equal(result.targets.length,3)
   for(const [index,target]of result.targets.entries()){
-    assert.equal(target.id,`visual-${index}`);assert.equal(target.name,'');assert.equal(target.controlType,'region');assert.equal(target.basis,'visual')
+    assert.equal(target.id,`visual-${index}`);assert.equal(target.name,'');assert.equal(target.controlType,'region');assert.equal(target.basis,'visual');assert.equal(target.stable,true)
     assert.ok(target.confidence>=.55&&target.confidence<=1)
     for(const key of ['x','y','width','height']as const)assert.ok(Math.abs(target.bbox[key]-cards[index][key])<4)
     assert.deepEqual(target.bbox,target.crop);assert.ok(target.bbox.y>=client.y)
@@ -86,6 +86,7 @@ test('optional icons keep parent IDs and respect the shared candidate limit', as
   assert.deepEqual(result.targets.map(item=>item.id),['visual-0','visual-1','visual-2','visual-0.icon-0'])
   const icon = result.targets[3]
   assert.equal(icon.parent,'visual-0')
+  assert.equal(icon.stable,true)
   assert.deepEqual(icon.bbox,{x:105,y:115,width:33,height:33})
   const capped = await extractVisualTargets(bytes,client,[],{maxCandidates:3},()=>0)
   assert.deepEqual(capped.targets.map(item=>item.id),['visual-0','visual-1','visual-2'])
@@ -218,6 +219,7 @@ test('chat requires a vision route for explicit visual ids and projects only UIA
   assert.ok(metadata.accessibility.suggestedTargets.every((target:{basis:string})=>target.basis==='uia-bounds'))
   const target=frame.accessibility?.suggestedTargets?.find(item=>item.basis==='visual')
   assert.ok(target)
+  assert.equal(target.stable,true)
   const click=await execute('desktop_click_target',{frameId:frame.id,operationId:randomUUID(),epoch:frame.epoch,target:{id:target.id}})
   assert.equal(click.isError,true);assert.match((click.content[0] as {text:string}).text,/没有声明图像输入能力/)
 })

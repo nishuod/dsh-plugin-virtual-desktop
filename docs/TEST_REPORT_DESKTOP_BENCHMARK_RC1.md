@@ -19,8 +19,8 @@ The token column is only the same illustrative heuristic used by `scripts/bench.
 
 ## Evidence and reproduction
 
-- Complete measured samples: 20 per profile, exact byte counts, dimensions, timing, privacy status, UIA/hash changes and final association.
-- Console log.
+- [Complete measured samples](../evidence/rc1-desktop-benchmark.json): 20 per profile, exact byte counts, dimensions, timing, privacy status, UIA/hash changes and final association.
+- [Console log](../evidence/rc1-desktop-benchmark.log).
 - [Orphan reset and one-call generic reopen/name-click evidence](TEST_REPORT_SESSION_RECOVERY_RC1.md).
 - `npm run bench` separately measures synthetic encoding only; its figures must not be substituted for these full local steps.
 

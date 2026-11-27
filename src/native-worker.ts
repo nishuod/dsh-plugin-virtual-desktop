@@ -1,18 +1,20 @@
 import { z } from 'zod'
-import { privacyOptionsSchema, redactText } from './privacy.ts'
+import { privacyOptionsSchema, redactText, redactionModeSchema } from './privacy.ts'
 import {visualOptionsSchema} from './visual-targets.ts'
 import { NativeRuntime } from './native-runtime.ts'
 import { WindowsBackgroundScroller } from './background-scroll.ts'
 import { WindowsBackgroundInput } from './background-input.ts'
-import { nativeRequestSchema, MAX_NATIVE_BYTES, cropSchema, restoreWindowSchema, windowFailure } from './native-contract.ts'
+import { WindowsSessionClipboard } from './child-clipboard.ts'
+import { nativeRequestSchema, MAX_NATIVE_BYTES, cropSchema, restoreWindowSchema, windowControlRequestSchema, clipboardRequestSchema, windowFailure } from './native-contract.ts'
 import { valueCheckSchema } from './task-contract.ts'
 import { vmwareCommandScopeSchema } from './vmware-command.ts'
+import { childWindowRoutingSchema } from './window-family.ts'
 
 if (!process.send) throw new Error('Native worker requires an owned IPC channel')
 const childSession = process.argv[2] === '--child-session'
 let runtime: NativeRuntime | undefined
 let lastHeartbeat=Date.now()
-const limitsSchema=z.strictObject({frameAgeMs:z.int().min(1000).max(120000),maxDimension:z.int().min(320).max(1920),imageBytes:z.int().min(32000).max(512000),privacy:privacyOptionsSchema.optional(),visualCandidates:visualOptionsSchema.optional()})
+const limitsSchema=z.strictObject({frameAgeMs:z.int().min(1000).max(120000),maxDimension:z.int().min(320).max(1920),imageBytes:z.int().min(32000).max(512000),privacy:privacyOptionsSchema.optional(),visualCandidates:visualOptionsSchema.optional(),redactionMode:redactionModeSchema.optional(),childWindowRouting:childWindowRoutingSchema.optional()})
 const selectSchema = z.strictObject({ windowId: z.uuid(), foreground: z.boolean(), expectedEpoch: z.int().nonnegative().optional() })
 const heartbeat=setInterval(()=>{ if (Date.now()-lastHeartbeat>15000) void end() },3000)
 async function end() {
@@ -30,9 +32,13 @@ process.on('message',(raw:unknown)=>{
       const request=nativeRequestSchema.parse(raw); id=request.id;lastHeartbeat=Date.now()
       let value: unknown
       if(request.method==='enable') {
-        runtime ??= new NativeRuntime(limitsSchema.parse(request.payload), undefined, undefined,
-          childSession ? new WindowsBackgroundScroller() : undefined, childSession,
-          childSession ? new WindowsBackgroundInput() : undefined)
+        const limits = limitsSchema.parse(request.payload)
+        const routing = limits.childWindowRouting ?? 'family'
+        runtime ??= new NativeRuntime(limits, undefined, undefined,
+          childSession ? new WindowsBackgroundScroller(undefined, routing) : undefined, childSession,
+          childSession ? new WindowsBackgroundInput(undefined, routing) : undefined,
+          undefined,
+          childSession && process.platform === 'win32' ? new WindowsSessionClipboard() : undefined)
         value=await runtime.enable()
       } else {
         if(!runtime) throw new Error(childSession ? '画中画执行器尚未授权' : '本机执行器尚未授权')
@@ -53,22 +59,39 @@ process.on('message',(raw:unknown)=>{
             value = await runtime.restore(input.windowId, input.pid, input.expectedEpoch)
             break
           }
+          case 'windowControl': {
+            const input = windowControlRequestSchema.parse(request.payload)
+            value = await runtime.windowControl(input)
+            break
+          }
+          case 'clipboard': {
+            const input = clipboardRequestSchema.parse(request.payload)
+            value = await runtime.clipboard(input)
+            break
+          }
           case 'capture': {
             const input = z.strictObject({
               source: z.enum(['window', 'desktop']),
               crop: cropSchema.optional(),
               check: valueCheckSchema.optional(),
               verifyVisual: z.literal(true).optional(),
+              includeTree: z.boolean().optional(),
+              maxTreeChars: z.int().min(0).max(12000).optional(),
+              includeTargets: z.boolean().optional(),
             }).parse(request.payload)
             if (input.check && (input.source !== 'window' || input.crop)) throw new Error('验收须观察完整目标窗口')
-            value = await runtime.capture(input.source, input.crop, input.check, input.verifyVisual)
+            value = await runtime.capture(input.source, input.crop, input.check, input.verifyVisual, {
+              ...(input.includeTree === undefined ? {} : { includeTree: input.includeTree }),
+              ...(input.maxTreeChars === undefined ? {} : { maxTreeChars: input.maxTreeChars }),
+              ...(input.includeTargets === undefined ? {} : { includeTargets: input.includeTargets }),
+            })
             break
           }
           case 'execute': value=await runtime.execute(request.payload);break
           case 'pause': value=await runtime.pause();break
           case 'resume': value=await runtime.resume();break
           case 'stop': value=await runtime.pause(true);break
-          case 'status': value=runtime.snapshot();break
+          case 'status': value=runtime.statusSnapshot();break
           case 'shutdown': value=await runtime.pause(true);break
         }
       }

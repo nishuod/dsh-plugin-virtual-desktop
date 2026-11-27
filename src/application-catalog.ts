@@ -10,6 +10,7 @@ export const applicationInput = z.strictObject({
   appId: z.enum(['vmware-workstation']).optional(),
   path: childExecutableSchema.optional(),
   operationId: z.uuid(),
+  clearConflict: z.boolean().optional(),
 }).refine(value => Boolean(value.appId) !== Boolean(value.path), 'appId 与 path 必须且只能填写一个')
 export type ApplicationInput = z.infer<typeof applicationInput>
 export interface ResolvedApplication { path: string; adapter: string }

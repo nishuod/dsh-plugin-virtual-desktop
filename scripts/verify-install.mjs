@@ -61,7 +61,7 @@ try{
   assert.match(build.buildHash,/^[0-9a-f]{12}$/)
   assert.ok(Number.isFinite(Date.parse(build.builtAt)))
   const tools=ctx.tools.schemas().filter(tool=>tool.name.startsWith('desktop_'))
-  assert.equal(tools.length,23)
+  assert.equal(tools.length,27)
   const resetTool=tools.find(tool=>tool.name==='desktop_reset_child_session')
   assert.deepEqual(Object.keys(resetTool.parameters.properties),['operationId'])
   const resetCall=await ctx.tools.execute({calls:[{type:'tool-call',id:'install-idle-reset',name:resetTool.name,arguments:'{}'}],signal:AbortSignal.timeout(10000)})

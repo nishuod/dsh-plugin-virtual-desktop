@@ -11,7 +11,7 @@ Two subsequent partial-mask checks produced false-positive acceptance:
 1. Checking only the projected mask centre found a black pixel, but visual inspection showed the mask below the password field.
 2. Enabling per-monitor DPI awareness made UIA bounds agree with an independent `GetWindowRect` query. Checking all pixels in the rectangle projected from those coordinates still passed, but visual inspection continued to show the password field's asterisks outside the mask. Both checks shared an unproven mapping from physical bounds into bitmap content.
 
-**Both prior success claims are superseded.** Physical UIA/HWND coordinate agreement is not proof of screenshot pixel alignment. The underlying selective-mapping problem is not claimed fixed. A reproducible controlled comparison is retained as before-selective-mask.png. It uses the helper's internal verified-projection argument only to reproduce the old partial-mask behavior; production tools and configuration cannot set that argument.
+**Both prior success claims are superseded.** Physical UIA/HWND coordinate agreement is not proof of screenshot pixel alignment. The underlying selective-mapping problem is not claimed fixed. A reproducible controlled comparison is retained as [before-selective-mask.png](../evidence/rc1-privacy/before-selective-mask.png). It uses the helper's internal verified-projection argument only to reproduce the old partial-mask behavior; production tools and configuration cannot set that argument.
 
 ## Production correction
 
@@ -23,7 +23,7 @@ This avoids relying on an uncertain rectangle transform. It costs compatibility:
 
 Executed controlled test: `node --import tsx tests/privacy.windows.integration.ts`. It creates its own synthetic WinForms fixture, captures only that window, and terminates the exact child process in a finalizer. The password is synthetic test data. The current test asserts that **every output image pixel is black**, independent of which rectangle a coordinate transform would select.
 
-Final JSON, final log, whole-frame black output, [test source](../tests/privacy.windows.integration.ts).
+[Final JSON](../evidence/rc1-privacy/result.json), [final log](../evidence/rc1-privacy-live-final.log), [whole-frame black output](../evidence/rc1-privacy/password-masked.png), [test source](../tests/privacy.windows.integration.ts).
 
 | Check | Observed result |
 | --- | --- |
@@ -42,7 +42,7 @@ The fully black output was also visually inspected. This evidence supports the c
 
 ## Automated regression checks
 
-`node --import tsx --test tests/privacy.test.ts`: **6 passed, 0 failed**, recorded in unit log.
+`node --import tsx --test tests/privacy.test.ts`: **6 passed, 0 failed**, recorded in [unit log](../evidence/rc1-privacy-unit.log).
 
 The tests preserve synthetic verified-mapping checks for partial masks, negative monitor coordinates, cropping/resizing and nonexcluded pixels. Additional checks verify that unverified sensitive geometry blocks every pixel, blocked frames reject input even when the password scan completed, and frame UIA text is suppressed. Title, malformed geometry, invalid HWND, secret/credential/username redaction and execution-input immutability remain covered. See the overall release report for the final broader-suite count.
 

@@ -50,7 +50,7 @@ internal sealed class AppBroker : IDisposable
                         throw new UnauthorizedAccessException("Application launch peer is not the owned child bridge.");
                     using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     requestTimeout.CancelAfter(TimeSpan.FromSeconds(12));
-                    var reader = new BoundedLineReader(pipe, 8192);
+                    var reader = new BoundedLineReader(pipe, 16384);
                     var line = await reader.ReadAsync(requestTimeout.Token);
                     if (line is null) throw new InvalidDataException("Invalid application broker request.");
                     using var document = JsonDocument.Parse(line);
@@ -141,6 +141,33 @@ internal sealed class AppBroker : IDisposable
         if (bridge.HasExited || bridge.SessionId != session) throw new UnauthorizedAccessException("Child bridge identity has been revoked.");
     }
 
+    private static readonly HashSet<string> BlockedArgsExecutables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+        "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "conhost.exe",
+        "windowsterminal.exe", "childsessionhost.exe", "deepseek harness.exe", "codex.exe",
+        "chatgpt.exe", "credentialuibroker.exe", "logonui.exe", "lockapp.exe", "consent.exe",
+        "keepass.exe", "keepassxc.exe", "1password.exe", "bitwarden.exe"
+    };
+
+    private static void ValidateLaunchArgs(string path, string[] args)
+    {
+        if (args.Length > 64) throw new InvalidDataException("Too many launch arguments (max 64).");
+        var exeName = Path.GetFileName(path);
+        if (BlockedArgsExecutables.Contains(exeName))
+            throw new InvalidDataException($"Launch arguments are forbidden for protected or interpreter executable: {exeName}.");
+        var total = 0;
+        foreach (var arg in args)
+        {
+            if (arg is null) throw new InvalidDataException("Launch argument must be a string.");
+            if (arg.Length > 512) throw new InvalidDataException("Each launch argument must be <= 512 characters.");
+            total += arg.Length;
+            if (total > 2048) throw new InvalidDataException("Total launch arguments length must be <= 2048 characters.");
+            if (arg.Any(ch => char.IsControl(ch) || ch is '&' or '|' or '^' or '<' or '>' or ';' or '`') || arg.Contains("$(", StringComparison.Ordinal))
+                throw new InvalidDataException("Launch argument contains forbidden shell metacharacters (& | ^ < > ; ` $( or control chars).");
+        }
+    }
+
     private object Launch(Request request)
     {
         var path = request.Path;
@@ -149,16 +176,35 @@ internal sealed class AppBroker : IDisposable
             path.Any(ch => char.IsControl(ch) || ch is '"' or '<' or '>' or '|' or '?' or '*') ||
             !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
             throw new InvalidDataException("An existing absolute local .exe path is required.");
-        // open uses ShellExecuteExW on this STA thread. No command interpreter,
-        // no runas verb, no command-line parameters and no parent-session fallback.
-        var start = new ProcessStartInfo(path) { UseShellExecute = true, Verb = "open", WorkingDirectory = Path.GetDirectoryName(path), WindowStyle = ProcessWindowStyle.Normal };
+        var hasArgs = request.Args is { Length: > 0 };
+        ProcessStartInfo start;
+        if (hasArgs)
+        {
+            ValidateLaunchArgs(path, request.Args!);
+            // Direct CreateProcessW argv vector via ArgumentList: no shell, no string concatenation, no elevation.
+            start = new ProcessStartInfo(path)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(path),
+                WindowStyle = ProcessWindowStyle.Normal
+            };
+            foreach (var arg in request.Args!) start.ArgumentList.Add(arg);
+        }
+        else
+        {
+            // open uses ShellExecuteExW on this STA thread. No command interpreter,
+            // no runas verb, no command-line parameters and no parent-session fallback.
+            start = new ProcessStartInfo(path) { UseShellExecute = true, Verb = "open", WorkingDirectory = Path.GetDirectoryName(path), WindowStyle = ProcessWindowStyle.Normal };
+        }
         using var process = Process.Start(start);
         if (process is null) throw new InvalidOperationException("Shell activation returned no process; inspect for an existing instance before retrying.");
         if (process.HasExited) throw new InvalidOperationException("Application launcher exited; no live process could be verified. Do not blindly retry.");
         if (process.SessionId != session) throw new InvalidOperationException("Application was activated outside the verified child session.");
-        return new { path, pid = process.Id, sessionId = session, backend = "native-shell" };
+        return hasArgs
+            ? new { path, pid = process.Id, sessionId = session, backend = "native-shell", args = request.Args }
+            : new { path, pid = process.Id, sessionId = session, backend = "native-shell" };
     }
     public void Dispose() { lifetime.Cancel(); pipe.Dispose(); dispatcher.Dispose(); lifetime.Dispose(); }
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record Request(int Version, string Id, string Nonce, string Path);
+    private sealed record Request(int Version, string Id, string Nonce, string Path, string[]? Args = null);
 }

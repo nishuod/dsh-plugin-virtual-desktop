@@ -1,6 +1,6 @@
 import type { VirtualDesktopController } from './controller.ts'
 import type { DesktopRuntimeState, DesktopWindow } from './native-contract.ts'
-import { childExecutableSchema } from './child-launch.ts'
+import { childExecutableSchema, childLaunchArgsSchema } from './child-launch.ts'
 
 type ConnectionToolService = Pick<VirtualDesktopController, 'desktopStatus' | 'enableChildSession' | 'windows' | 'selectWindowApproved'>
 type Approve = (reason: string) => Promise<void>
@@ -86,18 +86,22 @@ export async function selectChildWindowFromTool(service: ConnectionToolService, 
   return selected
 }
 
-export async function launchChildFromTool(service: Pick<VirtualDesktopController, 'desktopStatus' | 'launchChildApplication' | 'windows'>,
-  path: string, operationId: string, authorize: AuthorizeStart, signal: AbortSignal) {
+export async function launchChildFromTool(service: Pick<VirtualDesktopController, 'desktopStatus' | 'launchChildApplication' | 'windows'> & Partial<Pick<VirtualDesktopController, 'launchChildApplicationApproved'>>,
+  path: string, operationId: string, authorize: AuthorizeStart, signal: AbortSignal, rawArgs?: readonly string[]) {
   childExecutableSchema.parse(path)
+  const args = rawArgs && rawArgs.length > 0 ? childLaunchArgsSchema.parse([...rawArgs]) : undefined
   const before = await service.desktopStatus(signal)
   assertChild(before)
   if (!before.connectionId) throw new Error('缺少已核实的子会话连接标识')
-  const recheck = await authorize(`在 PiP 子会话 ${before.childSessionId} 启动应用 ${JSON.stringify(path)}。不传命令行参数，不自动绑定或控制窗口。`)
+  const argsSummary = args ? `，参数 ${JSON.stringify(args)}（数组直传，不经过 shell）` : '。不传命令行参数'
+  const recheck = await authorize(`在 PiP 子会话 ${before.childSessionId} 启动应用 ${JSON.stringify(path)}${argsSummary}，不自动绑定或控制窗口。`)
   signal.throwIfAborted()
   assertStable(before, await service.desktopStatus(signal))
   signal.throwIfAborted()
   recheck?.()
-  const launch = await service.launchChildApplication(path, operationId, before.connectionId, before.epoch, signal)
+  const launch = service.launchChildApplicationApproved
+    ? await service.launchChildApplicationApproved(path, operationId, before.connectionId, before.epoch, signal, args)
+    : await service.launchChildApplication(path, operationId, before.connectionId, before.epoch, signal)
   const windows = await service.windows(signal)
   const state = await service.desktopStatus(signal)
   assertStable(before, state)

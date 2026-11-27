@@ -9,6 +9,17 @@ export interface ApplicationAdapter {
   mainWindow(window: DesktopWindow): boolean
   readyEvidence(frame: DesktopFrame): boolean
 }
+
+const auxiliaryTitle = /(?:^|\b)(?:recovery|recover|updater|update available|software update|check for updates|splash|welcome|tip of the day|about|license|registration|activation|crash reporter|setup wizard|installer)(?:\b|$)|自动恢复|文档恢复|检查更新|更新提示|软件更新|启动画面|每日提示|欢迎使用|关于|注册|激活|许可证/i
+const auxiliaryClass = /^(?:#32770|tooltips_class32|.*splash.*|.*tooltip.*|.*popup.*)$/i
+
+export function isAuxiliaryPopupWindow(window: DesktopWindow): boolean {
+  if (window.hasOwner === true || window.isToolWindow === true) return true
+  if (window.windowClass && auxiliaryClass.test(window.windowClass)) return true
+  if (auxiliaryTitle.test(window.title)) return true
+  return false
+}
+
 const actions = Object.freeze(['click', 'type', 'key', 'scroll'])
 export class ApplicationAdapterRegistry {
   private readonly entries = new Map<string, ApplicationAdapter>()
@@ -38,10 +49,17 @@ applicationAdapters.register({
 })
 applicationAdapters.register({
   id:'generic', actions, commands:[], matchesExecutable:() => true,
-  mainWindow:window => Boolean(window.responsive && window.windowClass && window.windowClass !== '#32770' && window.title.trim()),
-  // A stable top-level window plus positive, nontruncated UIA and pixels is required.
-  readyEvidence:frame => !!frame.accessibility && !frame.accessibility.treeTruncated &&
-    (frame.accessibility.status==='available'||frame.accessibility.status==='limited'&&frame.privacy?.status==='clear'&&
-      frame.accessibility.suggestedTargets?.some(target=>target.name.trim()&&/^(Button|Edit|MenuItem|ComboBox)$/i.test(target.controlType))===true) &&
-    /\b(button|edit|menuitem|menu item|document|textbox)\b|按钮|编辑|菜单项|文档/i.test(frame.tree),
+  // VD-04: Exclude owned popups, tool windows, and recovery/updater/splash dialogs from main-window classification.
+  mainWindow:window => Boolean(window.responsive && window.windowClass && window.title.trim() && !isAuxiliaryPopupWindow(window)),
+  // VD-11: Accept real large apps whose UIA tree was truncated at 12000 chars when privacy is clear and named interactive targets exist.
+  readyEvidence:frame => {
+    if (!frame.accessibility) return false
+    const hasInteractiveTree = /\b(button|edit|menuitem|menu item|document|textbox|tabitem|listitem|combobox|datagrid|table|treeitem)\b|按钮|编辑|菜单项|文档|选项卡|列表项/i.test(frame.tree)
+    if (!hasInteractiveTree) return false
+    const hasNamedTargets = frame.accessibility.suggestedTargets?.some(target =>
+      target.basis === 'uia-bounds' && target.name.trim() && /^(Button|Edit|MenuItem|ComboBox|TabItem|ListItem)$/i.test(target.controlType)) === true
+    if (!frame.accessibility.treeTruncated && frame.accessibility.status === 'available') return true
+    if (frame.privacy?.status === 'clear' && hasNamedTargets && (frame.accessibility.status === 'available' || frame.accessibility.status === 'limited')) return true
+    return false
+  },
 })

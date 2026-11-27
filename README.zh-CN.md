@@ -4,16 +4,16 @@
 
 面向 **DeepSeek Harness** 的 Windows 桌面执行层，支持审计和更换模型。插件在 Windows 画中画（PiP）子会话中打开并核验应用窗口，提供截图和 UI Automation（UIA）信息，并为每次授权操作返回证据和失败原因。
 
-[GitHub 发布 v1.0.0-rc.2](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2) 是预发布版本，请下载 `.tgz` 安装。软件包及 `rc` 标签尚未发布到 npm。[发布验收](docs/TEST_REPORT_RC2_RELEASE.md)
+候选版 `1.0.0-rc.7` 保证包内版本、归档名（`dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz`）与发布标签（`v1.0.0-rc.7`）严格一致。npm 发布完成前，请使用经过校验的 `.tgz` 安装。[RC4 修复报告](docs/TEST_REPORT_RC4_FIXES.md) · [已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [RC3 预览报告](docs/TEST_REPORT_PREVIEW_RC3.md)
 
 ## 安装与验证
 
-使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `0.2.2-rc.1`、Node.js `>=24.9` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
+使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `^0.2.2-rc.5`、Node.js `>=24.9` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
 
-1. 从[发布页](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2)下载 `dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz` 与 `SHA256SUMS`，放在同一个目录。退出 Harness，在下载目录打开 PowerShell。如果 PATH 中没有 `dsh`，请使用 Harness 自带的 CLI。
+1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` 与 `SHA256SUMS` 放在同一个目录。退出 Harness，在该目录打开 PowerShell。如果 PATH 中没有 `dsh`，请使用 Harness 自带的 CLI。
 
    ```powershell
-   $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz'
+   $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'
    $archive = (Resolve-Path -LiteralPath $name -ErrorAction Stop).Path
    $entry = Get-Content -LiteralPath 'SHA256SUMS' -ErrorAction Stop |
      Where-Object { $_ -match ('^[0-9a-f]{64}\s+' + [regex]::Escape($name) + '$') }
@@ -24,7 +24,7 @@
    dsh plugin --profile desktop add $archive --ignore-scripts
    ```
 
-2. 重新打开 Harness，在「插件」中启用 `dsh-plugin-virtual-desktop`。打开「虚拟桌面工具」，选择 Windows 子会话后端，按提示授权启动画中画。
+2. 重新打开 Harness，在「插件」中启用 `dsh-plugin-virtual-desktop`。点击右下角「打开画中画预览」，选择 Windows 子会话后端，按提示授权启动。
 
 3. 调用 `desktop_get_diagnostics`，查看 `plugin.version`、`plugin.buildHash` 和 `plugin.builtAt`。如果安装了 VMware Workstation，用 `{"appId":"vmware-workstation"}` 调用 `desktop_open_application`。打开其他允许的应用时，传入可执行文件的绝对 `path`。目标窗口就绪且已授权后，调用 `desktop_get_screenshot` 取得新帧。按[快速入门](docs/QUICKSTART.md)可以完成一次授权点击和结果验证。
 
@@ -37,6 +37,19 @@ dsh plugin --profile desktop list dsh-plugin-virtual-desktop --depth 0
 ```
 
 列表应显示 `dsh-plugin-virtual-desktop@1.0.0-rc.1`。重新打开 Harness 后，需要重新授权窗口。
+
+## 如何看到画面
+
+先启动 Windows 子会话并打开目标应用。如果工具已经返回应用就绪，继续用这条连接。
+
+1. 点击 Harness 右下角常驻入口「打开画中画预览」（带 `未连接 / 已连接·预览关闭 / 已连接·预览中` 状态角标），或按快捷键 **`Alt+Shift+V`**（命令面板可搜「画中画」）；若按钮被其他面板遮挡，先收起遮挡面板。
+2. 子会话建立后，无需等待绑定窗口即可用三种方式显示本地只读预览窗口：
+   - 在对话中批准模型调用 `desktop_open_preview({})`；
+   - 点击右下角「显示预览窗口」或按 **`Alt+Shift+P`**；
+   - 在面板顶部核对「会话与预览状态总览」（`connectionId`、`childSessionId`、`state`、绑定窗口标题/PID、`pipDisplay`、`preview.mounted`）后点击「打开画中画预览」。
+3. 若尚未绑定目标应用，在面板选择「目标窗口」并点击「授权并绑定所选窗口」。
+
+预览开关只影响显示，不影响 `desktop_get_screenshot`、绑定、输入、`restore` 与 `reset`。若在预览打开状态下重启 Harness，重连后会在同一授权下自动尝试恢复预览。[快速入门](docs/QUICKSTART.md)
 
 ## 功能
 
@@ -60,6 +73,6 @@ npm run verify:package
 npm run release:prepare
 ```
 
-`npm test` 运行自动化测试，不会向桌面发送输入。rc.2 的 Windows 实机评测记录为 20 项全部通过。`npm run eval` 默认列出评测目录。[评测指南](docs/EVALUATION.md) · [rc.2 实机结果](docs/TEST_REPORT_EVAL_RC2.md) · [贡献指南](docs/CONTRIBUTING.md) · [发布流程](docs/RELEASING.md)
+`npm test` 运行自动化测试，包括 Windows 夹具检查（`1.0.0-rc.7` 自动化测试 `331/331` 全部通过；真实桌面实机回归需安装归档后在交互桌面单独验收）。`npm run eval` 默认列出评测目录。[RC4 修复报告](docs/TEST_REPORT_RC4_FIXES.md) · [已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [评测指南](docs/EVALUATION.md) · [贡献指南](docs/CONTRIBUTING.md) · [发布流程](docs/RELEASING.md)
 
 项目采用 [MIT 许可证](LICENSE)。随包组件请参见[第三方许可声明](docs/THIRD_PARTY_NOTICES.md)。

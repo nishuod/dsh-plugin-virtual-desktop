@@ -11,7 +11,7 @@ export const visualOptionsSchema=z.strictObject({
   maxRegionAspectRatio:z.number().min(1).max(32).default(8),
 })
 export type VisualOptions=z.input<typeof visualOptionsSchema>
-export interface VisualTarget {id:string;name:'';controlType:'region';bbox:Rect;crop:Rect;basis:'visual';confidence:number;shadowedBy?:string;parent?:string}
+export interface VisualTarget {id:string;name:'';controlType:'region';bbox:Rect;crop:Rect;basis:'visual';stable:true;confidence:number;shadowedBy?:string;parent?:string}
 export interface VisualExtraction {targets:VisualTarget[];elapsedMs:number;truncated:boolean;reason?:string}
 const sha=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
 export const screenshotSha256=(base64:string)=>sha(Buffer.from(base64,'base64'))
@@ -125,7 +125,7 @@ export async function extractVisualTargets(bytes:Buffer,client:Rect,uia:{id:stri
     .sort((a,b)=>b.confidence-a.confidence||area(b.bbox)-area(a.bbox))
   const parents:VisualTarget[]=merged.slice(0,config.maxCandidates).sort((a,b)=>a.bbox.y-b.bbox.y||a.bbox.x-b.bbox.x).map((r,index)=>{
     const shadow=uia.find(target=>intersection(r.bbox,target.bbox)/Math.max(area(r.bbox),area(target.bbox))>.8)
-    return {id:`visual-${index}`,name:'' as const,controlType:'region' as const,bbox:r.bbox,crop:{...r.bbox},basis:'visual' as const,confidence:Math.round(r.confidence*1000)/1000,...(shadow?{shadowedBy:shadow.id}:{})}
+    return {id:`visual-${index}`,name:'' as const,controlType:'region' as const,bbox:r.bbox,crop:{...r.bbox},basis:'visual' as const,stable:true as const,confidence:Math.round(r.confidence*1000)/1000,...(shadow?{shadowedBy:shadow.id}:{})}
   })
   if(expired())return result([],true,'budget-exceeded')
 
@@ -146,7 +146,7 @@ export async function extractVisualTargets(bytes:Buffer,client:Rect,uia:{id:stri
     if (icons.length > available) countLimited = true
     icons.slice(0, available).forEach(({bbox,confidence},index) => {
       const shadow = uia.find(target => intersection(bbox,target.bbox) / Math.max(area(bbox),area(target.bbox)) > .8)
-      children.push({id:`${parent.id}.icon-${index}`,name:'',controlType:'region',bbox,crop:{...bbox},basis:'visual',confidence,
+      children.push({id:`${parent.id}.icon-${index}`,name:'',controlType:'region',bbox,crop:{...bbox},basis:'visual',stable:true,confidence,
         parent:parent.id,...(shadow?{shadowedBy:shadow.id}:{})})
     })
   }

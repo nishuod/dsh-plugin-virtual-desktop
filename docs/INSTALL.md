@@ -1,6 +1,6 @@
 # Installation
 
-Version `1.0.0-rc.2` targets DeepSeek Harness `0.2.2-rc.1`. Download the tarball and SHA256SUMS from the [GitHub prerelease](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2). The plugin is currently distributed as a tarball.
+Version `1.0.0-rc.7` targets DeepSeek Harness `^0.2.2-rc.5`. This candidate is unpublished. Currently only tarball installation is supported.
 
 ## Prerequisites
 
@@ -22,7 +22,7 @@ dsh plugin --profile desktop remove dsh-plugin-virtual-desktop
 dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz' --ignore-scripts
 ```
 
-The [profile example](examples/desktop-profile/package.json) shows the semver dependency intended for use after registry publication.
+The [profile example](examples/desktop-profile/package.json) shows the semver dependency intended for use after registry publication. Historical `.test-dsh-home-*` directories in the development checkout are local test evidence.
 
 Maintainers can verify a prepared local tarball with `npm run verify:install -- <candidate.tgz>` from a source checkout. It uses a fresh temporary npm dependency tree and tests the diagnostic channel without opening a desktop. A passing result is not evidence that the package is already published or that a clean Windows machine has all prerequisites.
 
@@ -46,4 +46,4 @@ For optional minimized-RDP compatibility, use the explicitly invoked package scr
 
 ## Uninstall or rollback
 
-Exit Harness, then run `dsh plugin --profile desktop remove dsh-plugin-virtual-desktop`. If you already have a trusted rc.1 tarball, retain it and its original checksum for rollback. After verifying the checksum, install that package with the same CLI's `add <rollback.tgz> --ignore-scripts`, reopen Harness and grant a new window authorization. See [RELEASING](RELEASING.md).
+Exit Harness, then run `dsh plugin --profile desktop remove dsh-plugin-virtual-desktop`. A release artifact retains the previous npm package and SHA256 for rollback. After verifying the checksum, install that package with the same CLI's `add <rollback.tgz> --ignore-scripts`, reopen Harness and grant a new window authorization. See [RELEASING](RELEASING.md).

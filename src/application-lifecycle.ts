@@ -1,44 +1,94 @@
+import { basename } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { NativeSession } from './native-session.ts'
 import type { ApplicationResult, DesktopRuntimeState, DesktopWindow } from './native-contract.ts'
 import { applicationInput, resolveApplication, type ApplicationInput, type ResolvedApplication } from './application-catalog.ts'
-import { applicationAdapters } from './application-adapters.ts'
+import { applicationAdapters, isAuxiliaryPopupWindow } from './application-adapters.ts'
 
 type Port = Pick<NativeSession,'status'|'enable'|'windows'|'launch'|'select'|'capture'|'control'>
 export type ApplicationAuthorization = (reason: string) => Promise<void | (() => void)>
 const pathKey = (path: string) => path.replaceAll('/','\\').toLowerCase()
 const errorTitle = /\berror\b|unrecoverable|fatal|错误|失败|崩溃/i
+
+interface UncertainRecord {
+  result: ApplicationResult
+  observedWindowIds: string[]
+  observedPids: number[]
+}
+
 function child(state: DesktopRuntimeState): void {
   if (state.status==='stopping'||state.status==='pausing') throw Object.assign(new Error('桌面连接正在结束或排空，请稍后重试'),{reason:'connection-closing',retryAfterMs:500,nextTool:'desktop_open_application'})
   if (state.backend!=='windows-child-session'||!state.isolated||!state.connectionId||!state.childSessionId||
       !state.parentSessionId||state.childSessionId===state.parentSessionId||!['observing','enabled'].includes(state.status))
-    throw new Error('需要正在运行的已核实 PiP 子会话；暂停或切换后请由用户恢复')
+    throw new Error('需要正在运行的已核实 PiP 子会话；暂停后可调用 desktop_resume_task 恢复，或在面板继续')
 }
 export function sameApplicationScope(a: DesktopRuntimeState,b: DesktopRuntimeState): boolean {
   return a.connectionId===b.connectionId&&a.epoch===b.epoch&&a.status===b.status&&a.backend===b.backend&&
     a.isolated===b.isolated&&a.childSessionId===b.childSessionId&&a.parentSessionId===b.parentSessionId&&
     a.window?.id===b.window?.id&&a.window?.pid===b.window?.pid
 }
-export function applicationWindowKind(window: DesktopWindow, adapter: ResolvedApplication['adapter']): 'error'|'main'|'review' {
-  if ((adapter==='vmware'||window.windowClass==='#32770')&&errorTitle.test(window.title)) return 'error'
-  if (!window.responsive || !window.windowClass || window.windowClass==='#32770') return 'review'
+export function applicationWindowKind(window: DesktopWindow, adapter: ResolvedApplication['adapter']): 'error'|'main'|'popup'|'review' {
+  if ((adapter==='vmware'||window.windowClass==='#32770'||window.hasOwner===true)&&errorTitle.test(window.title)) return 'error'
+  if (!window.responsive || !window.windowClass) return 'review'
+  if (adapter !== 'vmware' && isAuxiliaryPopupWindow(window)) return 'popup'
+  if (window.windowClass==='#32770') return 'popup'
   return applicationAdapters.get(adapter).mainWindow(window) ? 'main' : 'review'
 }
 
-/** Shared owner-panel and chat lifecycle. It never retries a launch after uncertainty. */
+/** VD-04: Select a clearly dominant primary window among multiple generic main candidates. */
+export function pickPrimaryMainWindow(main: DesktopWindow[], executablePath: string): DesktopWindow | undefined {
+  if (main.length === 0) return undefined
+  if (main.length === 1) return main[0]
+  const stem = basename(executablePath, '.exe').toLowerCase()
+  const ranked = [...main].sort((a, b) => {
+    const ownerDiff = Number(Boolean(a.hasOwner)) - Number(Boolean(b.hasOwner))
+    if (ownerDiff !== 0) return ownerDiff
+    const areaDiff = (b.width * b.height) - (a.width * a.height)
+    if (areaDiff !== 0) return areaDiff
+    const aStem = stem.length >= 3 && a.title.toLowerCase().includes(stem) ? 1 : 0
+    const bStem = stem.length >= 3 && b.title.toLowerCase().includes(stem) ? 1 : 0
+    if (bStem !== aStem) return bStem - aStem
+    return (a.zOrder ?? Number.MAX_SAFE_INTEGER) - (b.zOrder ?? Number.MAX_SAFE_INTEGER)
+  })
+  const top = ranked[0]
+  const runnerUp = ranked[1]
+  // Unowned candidate beats owned candidate cleanly.
+  if (!top.hasOwner && runnerUp.hasOwner) return top
+  // Decisively larger primary window (>= 2x area of runner-up) beats auxiliary/dialog window.
+  const topArea = top.width * top.height
+  const runnerArea = runnerUp.width * runnerUp.height
+  if (topArea >= runnerArea * 2 && top.width >= 320 && top.height >= 200) return top
+  // Unique executable-stem match in window title.
+  if (stem.length >= 3) {
+    const stemMatches = ranked.filter(w => w.title.toLowerCase().includes(stem))
+    if (stemMatches.length === 1) return stemMatches[0]
+  }
+  return undefined
+}
+
+/** Shared owner-panel and chat lifecycle. It never retries a blind launch after uncertainty. */
 export class ApplicationLifecycle {
   private busy = false
   private receipts = new Map<string,{key:string;result:ApplicationResult}>()
-  private uncertain = new Map<string,ApplicationResult>()
+  private uncertain = new Map<string,UncertainRecord>()
   private progress?: {status:string;stage:string;startedAt:number;elapsedMs:number;operationId:string}
   constructor(private readonly native: Port, private readonly resolve = resolveApplication, private readonly waitMs = 20000) {}
   snapshot(){return this.progress?{...this.progress,elapsedMs:this.busy?Date.now()-this.progress.startedAt:this.progress.elapsedMs}:null}
   assertIdle(): void { if(this.busy) throw new Error('应用启动与绑定正在进行，请等待结果或终止连接') }
+  /** VD-05: Drop cached uncertain records when a connection closes or resets. */
+  clearConnection(connectionId?: string): void {
+    if (!connectionId) { this.uncertain.clear(); return }
+    const prefix = `${connectionId}|`
+    for (const key of [...this.uncertain.keys()]) {
+      if (key.startsWith(prefix)) this.uncertain.delete(key)
+    }
+  }
   async open(value: ApplicationInput, authorize: ApplicationAuthorization, signal: AbortSignal): Promise<ApplicationResult> {
     const input = applicationInput.parse(value)
     this.assertIdle();this.busy=true
     let scope: DesktopRuntimeState|undefined, bound: DesktopRuntimeState|undefined
     let path='', stage='resolve', pid:number|undefined, issued=false
+    let lastObserved: DesktopWindow[] = []
     this.progress={status:'launching',stage,startedAt:Date.now(),elapsedMs:0,operationId:input.operationId}
     const setStage=(next:string)=>{stage=next;this.progress={...this.progress!,stage:next,status:next==='waiting_window'?'waiting_window':'launching'}}
     const key=JSON.stringify({appId:input.appId,path:input.path})
@@ -49,7 +99,22 @@ export class ApplicationLifecycle {
     const remember=(value:ApplicationResult)=>{
       if(this.progress)this.progress={...this.progress,status:value.status,stage:value.stage,elapsedMs:Date.now()-this.progress.startedAt}
       this.receipts.set(input.operationId,{key,result:value})
-      if(value.status!=='ready'&&scope?.connectionId) this.uncertain.set(`${scope.connectionId}|${pathKey(path)}`,value)
+      if(scope?.connectionId) {
+        const uncertainKey = `${scope.connectionId}|${pathKey(path)}`
+        if (value.status === 'ready') {
+          this.uncertain.delete(uncertainKey)
+        } else {
+          const observedWindowIds = [...new Set([
+            ...lastObserved.map(w => w.id),
+            ...(value.window ? [value.window.id] : []),
+          ])]
+          const observedPids = [...new Set([
+            ...lastObserved.map(w => w.pid),
+            ...(value.pid ? [value.pid] : []),
+          ])]
+          this.uncertain.set(uncertainKey, { result: value, observedWindowIds, observedPids })
+        }
+      }
       return value
     }
     try {
@@ -82,11 +147,43 @@ export class ApplicationLifecycle {
         if(!sameApplicationScope(scope!,now))throw new Error('应用启动期间连接或授权已改变，已停止后续操作')
         signal.throwIfAborted();recheck?.()
       }
-      const blocked=this.uncertain.get(`${scope.connectionId}|${pathKey(path)}`)
-      if(blocked)return remember(result(blocked.status,`此前请求 ${blocked.operationId} 未确认就绪：${blocked.message} 没有重复启动；请在面板检查，或结束连接后重试。`))
       setStage('discover')
       const matches=async()=> (await this.native.windows(signal)).filter(w=>w.imagePath&&pathKey(w.imagePath)===pathKey(path))
       let candidates=await matches();await guard()
+      lastObserved = candidates
+
+      // VD-05: Auto-clear stale conflict markers when conflicting windows/processes disappear or resolve,
+      // or when the caller explicitly passes clearConflict=true.
+      const uncertainKey = `${scope.connectionId}|${pathKey(path)}`
+      const blockedRecord = this.uncertain.get(uncertainKey)
+      if (blockedRecord) {
+        let shouldClear = input.clearConflict === true
+        if (!shouldClear) {
+          const prevStatus = blockedRecord.result.status
+          const allPreviousGone = blockedRecord.observedWindowIds.length > 0 && candidates.length === 0
+          const hasErrorNow = candidates.some(w => applicationWindowKind(w, app.adapter) === 'error')
+          const mainNow = candidates.filter(w => applicationWindowKind(w, app.adapter) === 'main')
+          const resolvedMainNow = app.adapter === 'vmware'
+            ? (mainNow.length === 1 ? mainNow[0] : undefined)
+            : pickPrimaryMainWindow(mainNow, path)
+          if (allPreviousGone) {
+            shouldClear = true
+          } else if (prevStatus === 'instance_conflict' && !hasErrorNow && resolvedMainNow) {
+            shouldClear = true
+          } else if (prevStatus === 'app_error' && !hasErrorNow) {
+            shouldClear = true
+          } else if (prevStatus === 'timed_out' && candidates.length > 0) {
+            shouldClear = true
+          }
+        }
+        if (shouldClear) {
+          this.uncertain.delete(uncertainKey)
+        } else {
+          const blocked = blockedRecord.result
+          return remember(result(blocked.status,`此前请求 ${blocked.operationId} 未确认就绪：${blocked.message} 没有重复启动；可在确认窗口清理后传 clearConflict=true 重试，或在面板检查。`))
+        }
+      }
+
       const reused=candidates.length>0
       if(!reused){
         setStage('launch');await guard();issued=true
@@ -97,18 +194,25 @@ export class ApplicationLifecycle {
       let previous='',target:DesktopWindow|undefined
       while(Date.now()<deadline){
         await guard();candidates=await matches();await guard()
+        lastObserved = candidates
         const failure=candidates.find(w=>applicationWindowKind(w,app.adapter)==='error')
         if(failure)return remember(result('app_error',`应用显示错误窗口：${failure.title}。没有绑定该错误窗口。`,{window:failure,pid:failure.pid}))
         const main=candidates.filter(w=>applicationWindowKind(w,app.adapter)==='main')
-        if(main.length>1)return remember(result('instance_conflict','发现多个主窗口，无法唯一确认目标；请在面板选择。'))
-        if(main.length===1){
-          if(main[0].id===previous){target=main[0];break}
-          previous=main[0].id
+        const selectedMain = app.adapter === 'vmware'
+          ? (main.length === 1 ? main[0] : undefined)
+          : pickPrimaryMainWindow(main, path)
+        if(main.length>1 && !selectedMain) {
+          const summary = main.slice(0, 4).map(w => `${w.id} ("${w.title}", ${w.width}x${w.height})`).join('; ')
+          return remember(result('instance_conflict',`发现多个同级主窗口（${summary}），无法唯一确认目标；请调用 desktop_select_window 指定 windowId，或关闭多余窗口后重试。`))
+        }
+        if(selectedMain){
+          if(selectedMain.id===previous){target=selectedMain;break}
+          previous=selectedMain.id
         } else previous=''
         await delay(400,undefined,{signal})
       }
       if(!target)return remember(result(candidates.length?'needs_review':'timed_out',candidates.length?
-        '应用窗口已出现，但尚无匹配的主窗口证据。请在面板核对并授权；没有重复启动。':'在等待期限内没有可验证的应用窗口。结果未确认，请检查后再处理，不要重复启动。',
+        '应用窗口已出现，但尚无匹配的主窗口证据。请调用 desktop_get_windows / desktop_select_window 或在面板核对并授权；没有重复启动。':'在等待期限内没有可验证的应用窗口。结果未确认，请检查后再处理，不要重复启动；确认进程已退出后可传 clearConflict=true 重试。',
         {window:candidates[0],pid:candidates[0]?.pid??pid,reused}))
       setStage('bind');await guard()
       bound=await this.native.select(target.id,false,signal,scope.epoch)
@@ -124,9 +228,10 @@ export class ApplicationLifecycle {
       if(!visual||!mainUi){
         await this.native.control('pause',signal);bound=undefined
         scope=await this.native.status(signal)
-        return remember(result('needs_review','已取得窗口，但主界面验证不足；连接已暂停，需在面板检查后恢复。',{window:target,pid:target.pid,reused,frame}))
+        return remember(result('needs_review','已取得窗口，但主界面验证不足；连接已暂停。可调用 desktop_resume_task 恢复连接后重新截图，或在面板检查并继续。',{window:target,pid:target.pid,reused,frame,paused:true,nextTool:'desktop_resume_task'}))
       }
       const fresh=await matches();await guard()
+      lastObserved = fresh
       if(fresh.some(w=>applicationWindowKind(w,app.adapter)==='error')||!fresh.some(w=>w.id===target!.id&&applicationWindowKind(w,app.adapter)==='main'))
         throw new Error('截图后主窗口状态已变化')
       setStage('ready')

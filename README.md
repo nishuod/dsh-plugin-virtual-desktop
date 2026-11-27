@@ -4,16 +4,16 @@ English · [简体中文](README.zh-CN.md)
 
 An auditable, model-independent Windows desktop execution layer for **DeepSeek Harness**. It opens a verified application in a Windows picture-in-picture (PiP) child session, shows the window through screenshots and UI Automation (UIA), and returns evidence and failure reasons for each authorized action.
 
-[GitHub Release v1.0.0-rc.2](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2) is a prerelease. Install it from the `.tgz` release asset. The package and its `rc` tag are pending publication to npm. [Release verification](docs/TEST_REPORT_RC2_RELEASE.md)
+Candidate `1.0.0-rc.7` keeps package version, archive filename (`dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz`), and release tag (`v1.0.0-rc.7`) strictly 1:1. Before npm publication completes, install from the verified `.tgz` archive. [RC4 fixes report](docs/TEST_REPORT_RC4_FIXES.md) · [Known limitations](docs/KNOWN-LIMITATIONS.md) · [RC3 preview report](docs/TEST_REPORT_PREVIEW_RC3.md)
 
 ## Install and verify
 
-Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `0.2.2-rc.1`, Node.js `>=24.9`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
+Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0.2.2-rc.5`, Node.js `>=24.9`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
 
-1. Download `dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz` and `SHA256SUMS` from the [release page](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.2) into the same folder. Exit Harness and run PowerShell in that folder. Use the CLI shipped with Harness if `dsh` is absent from your PATH.
+1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` and `SHA256SUMS` in the same folder. Exit Harness and run PowerShell in that folder. Use the CLI shipped with Harness if `dsh` is absent from your PATH.
 
    ```powershell
-   $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz'
+   $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'
    $archive = (Resolve-Path -LiteralPath $name -ErrorAction Stop).Path
    $entry = Get-Content -LiteralPath 'SHA256SUMS' -ErrorAction Stop |
      Where-Object { $_ -match ('^[0-9a-f]{64}\s+' + [regex]::Escape($name) + '$') }
@@ -24,7 +24,7 @@ Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `0.
    dsh plugin --profile desktop add $archive --ignore-scripts
    ```
 
-2. Reopen Harness. In **Plugins**, enable `dsh-plugin-virtual-desktop`. Open **虚拟桌面工具** (Virtual desktop tools), select the Windows child-session backend, and approve PiP startup when prompted.
+2. Reopen Harness. In **Plugins**, enable `dsh-plugin-virtual-desktop`. Click **打开画中画预览** (Open PiP preview), select the Windows child session backend, and approve startup when prompted.
 
 3. Call `desktop_get_diagnostics` and check `plugin.version`, `plugin.buildHash`, and `plugin.builtAt`. Then call `desktop_open_application` with `{"appId":"vmware-workstation"}` if VMware Workstation is installed, or pass the absolute `path` to an allowed application. After the window is ready and authorized, call `desktop_get_screenshot` for a fresh frame. See the [quickstart](docs/QUICKSTART.md) for one authorized click and its evidence.
 
@@ -37,6 +37,19 @@ dsh plugin --profile desktop list dsh-plugin-virtual-desktop --depth 0
 ```
 
 The list should show `dsh-plugin-virtual-desktop@1.0.0-rc.1`. Reopen Harness and authorize the window again.
+
+## How to see the picture | 如何看到画面
+
+Start a Windows child session and open the application you want to see. If you already have a ready application receipt, use that connection.
+
+1. In Harness, click the persistent **打开画中画预览** (Open PiP preview) button in the lower right (showing `未连接 / 已连接·预览关闭 / 已连接·预览中`), or press **`Alt+Shift+V`** (search 「画中画」 in shortcuts). If the button is hidden behind another panel, collapse that panel first.
+2. Once connected, open the local read-only preview window by either:
+   - Approving the model's `desktop_open_preview({})` tool request in chat;
+   - Clicking **显示预览窗口** in the lower-right dock or pressing **`Alt+Shift+P`**;
+   - Clicking **打开画中画预览** inside the panel (the top summary card shows `connectionId`, `childSessionId`, `state`, bound window title/PID, `pipDisplay`, and `preview.mounted`).
+3. If the application is not yet bound, select **目标窗口** and click **授权并绑定所选窗口**.
+
+Opening or hiding the preview changes display only and never interrupts `desktop_get_screenshot`, binding, input, `restore`, or `reset`. If Harness restarts while preview was open, reconnecting automatically attempts to restore the preview under the same reconnect authorization. [Quickstart](docs/QUICKSTART.md)
 
 ## Capabilities
 
@@ -60,6 +73,6 @@ npm run verify:package
 npm run release:prepare
 ```
 
-`npm test` runs automated tests without sending desktop input. The rc.2 validation recorded 20 of 20 Windows live scenarios passing. `npm run eval` defaults to catalog mode. [Evaluation guide](docs/EVALUATION.md) · [rc.2 live results](docs/TEST_REPORT_EVAL_RC2.md) · [Contributing](docs/CONTRIBUTING.md) · [Release workflow](docs/RELEASING.md)
+`npm test` runs automated tests including Windows fixture checks (`331/331` passing in `1.0.0-rc.7`). Real-desktop live acceptance for `rc.7` runs separately on an active Windows user desktop after installing the verified tarball. `npm run eval` defaults to catalog mode. [RC4 fixes report](docs/TEST_REPORT_RC4_FIXES.md) · [Known limitations](docs/KNOWN-LIMITATIONS.md) · [Evaluation guide](docs/EVALUATION.md) · [Contributing](docs/CONTRIBUTING.md) · [Release workflow](docs/RELEASING.md)
 
 Released under the [MIT license](LICENSE). See [third-party notices](docs/THIRD_PARTY_NOTICES.md) for bundled dependencies.

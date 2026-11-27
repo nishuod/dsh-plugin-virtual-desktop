@@ -2,9 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { randomUUID } from 'node:crypto'
-import { maskScreenshot, privacyOptionsSchema, scanPasswordRegions, type PrivacyScan } from '../src/privacy.ts'
+import { maskScreenshot, privacyOptionsSchema, scanPasswordRegions, scanResultSchema, type PrivacyScan } from '../src/privacy.ts'
 import { redactDiagnostics, redactText } from '../src/redaction.ts'
 import { NativeRuntime, type IdentityPort, type DriverPort } from '../src/native-runtime.ts'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 const bounds={x:-100,y:50,width:100,height:100}
 const clean:PrivacyScan={complete:true,passwordRegions:[]}
@@ -66,4 +71,160 @@ test('unverified sensitive bitmap geometry blocks every pixel even when UIA and 
     assert.equal(masked.privacy.status,'blocked');assert.equal(masked.privacy.reason,'sensitive-geometry-unverified')
     assert.ok((await sharp(masked.bytes).removeAlpha().raw().toBuffer()).every(value=>value===0))
   }
+})
+
+test('family-wide privacy scan blocks on owned popup password/title (even in strict routing) without false-blocking unowned same-PID window', async t => {
+  const png = await source()
+  const mainHwnd = 100n
+  const ownedHwnd = 200n
+  const unownedHwnd = 300n
+  const pid = 4242
+  let ownedHasPassword = true
+  let ownedTitle = 'Owned Dialog'
+  let unownedHasPassword = true
+  let unownedTitle = 'SecretVault Unowned'
+
+  const nodes = new Map<bigint, { root: bigint; rootOwner: bigint; owner: bigint; title: string }>([
+    [mainHwnd, { root: mainHwnd, rootOwner: mainHwnd, owner: 0n, title: 'Main Window' }],
+    [ownedHwnd, { root: ownedHwnd, rootOwner: mainHwnd, owner: mainHwnd, title: ownedTitle }],
+    [unownedHwnd, { root: unownedHwnd, rootOwner: unownedHwnd, owner: 0n, title: unownedTitle }],
+  ])
+
+  const identity: IdentityPort = {
+    assertInteractive() {},
+    process: () => ({ birth: 'b1', image: 'fixture.exe' }),
+    window: () => ({ ...bounds, foreground: String(mainHwnd) }),
+    windowShellInfo: () => ({ shellDesktop: false, className: 'Fixture' }),
+    rawTopLevelCount: () => 3,
+    acquireLease: () => () => {},
+    movePointer() {},
+    enumVisibleTopLevel: () => [
+      { windowId: mainHwnd, pid, title: 'Main Window', bounds, zOrder: 2, hasOwner: false, isToolWindow: false, enabled: true },
+      { windowId: ownedHwnd, pid, title: ownedTitle, bounds, zOrder: 1, hasOwner: true, isToolWindow: false, enabled: true },
+      { windowId: unownedHwnd, pid, title: unownedTitle, bounds, zOrder: 0, hasOwner: false, isToolWindow: false, enabled: true },
+    ],
+    windowFamilyInfo: (id: string) => {
+      const n = nodes.get(BigInt(id))
+      if (!n) return undefined
+      return {
+        alive: true, visible: true, enabled: true, pid,
+        root: n.root, rootOwner: n.rootOwner, owner: n.owner, enabledPopup: 0n,
+        bounds: [-100, 50, 0, 150] as const,
+      }
+    },
+  }
+  const driver: DriverPort = {
+    listWindows: async () => ({
+      windows: [{ windowId: mainHwnd, pid, title: 'Main Window', appName: 'Fixture', bounds, isOnScreen: true }],
+    }),
+    getWindowState: async () => ({
+      pid, windowId: mainHwnd, screenshotFrameValid: true, windowBounds: bounds,
+      images: [{ mimeType: 'image/png', dataBase64: png.toString('base64') }],
+      treeMarkdown: 'Button "OK"',
+    }),
+    getDesktopState: async () => ({ isError: false, text: '', rawJson: '{}', images: [] }),
+    callTool: async () => ({ isError: false, text: 'ok', rawJson: '{}', images: [] }),
+    shutdown: async () => {},
+  }
+  const scanner = async (hwndStr: string): Promise<PrivacyScan> => {
+    const hwnd = BigInt(hwndStr)
+    if (hwnd === ownedHwnd) {
+      return {
+        complete: true,
+        windowTitle: ownedTitle,
+        passwordRegions: ownedHasPassword ? [{ x: -90, y: 60, width: 30, height: 20 }] : [],
+      }
+    }
+    if (hwnd === unownedHwnd) {
+      return {
+        complete: true,
+        windowTitle: unownedTitle,
+        passwordRegions: unownedHasPassword ? [{ x: -90, y: 60, width: 30, height: 20 }] : [],
+      }
+    }
+    return { complete: true, windowTitle: 'Main Window', passwordRegions: [] }
+  }
+
+  // Even with childWindowRouting: 'strict', C-5 family privacy scan still covers owned popups.
+  const runtime = new NativeRuntime(
+    { frameAgeMs: 60000, maxDimension: 320, imageBytes: 100000, childWindowRouting: 'strict', privacy: { windowTitleBlacklist: ['secretvault'] } },
+    identity, () => driver, undefined, true, undefined, scanner,
+  )
+  t.after(() => runtime.pause(true))
+  await runtime.enable()
+  const windows = await runtime.listWindows()
+  const main = windows.find(w => w.title === 'Main Window')!
+  await runtime.select(main.id, false)
+
+  // 1. Owned popup has password -> blocked
+  const blockedPwd = await runtime.capture()
+  assert.equal(blockedPwd.privacy?.status, 'blocked')
+  assert.ok((blockedPwd.privacy?.passwordRegions ?? 0) >= 1)
+
+  // 2. Owned popup password cleared, but title hits blacklist -> blocked
+  ownedHasPassword = false
+  ownedTitle = 'SecretVault Owned'
+  const blockedTitle = await runtime.capture()
+  assert.equal(blockedTitle.privacy?.status, 'blocked')
+  assert.equal(blockedTitle.privacy?.reason, 'private-window-title')
+
+  // 3. Owned popup is clean; unowned same-PID window still has password & blacklisted title -> main frame is clear!
+  ownedTitle = 'Clean Owned'
+  const clearFrame = await runtime.capture()
+  assert.equal(clearFrame.privacy?.status, 'clear')
+  assert.equal(clearFrame.privacy?.passwordRegions, 0)
+  assert.equal(clearFrame.privacy?.titleMatched, false)
+})
+
+test('scanResultSchema accepts uncapturedTargets and target provenance fields', () => {
+  const parsed = scanResultSchema.parse({
+    complete: true,
+    windowTitle: 'Main',
+    ownedPopupTargets: 1,
+    passwordRegions: [],
+    targets: [{ name: 'MainBtn', controlType: 'Button', bounds: { x: 10, y: 10, width: 40, height: 20 }, enabled: true }],
+    uncapturedTargets: [{
+      name: 'PopupBtn', controlType: 'Button', bounds: { x: 200, y: 200, width: 50, height: 24 },
+      enabled: true, sourceHwnd: '12345', uncaptured: true,
+    }],
+  })
+  assert.equal(parsed.uncapturedTargets?.length, 1)
+  assert.equal(parsed.uncapturedTargets?.[0].sourceHwnd, '12345')
+})
+
+test('scanPasswordRegions inspects real Win32 fixture owned dialog password box', { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-privacy-fx-'))
+  const exePath = join(dir, 'dsh-desktop-fixture.exe')
+  const statePath = join(dir, 'fixture-state.json')
+  let child: ReturnType<typeof spawn> | undefined
+  let closed: Promise<unknown> | undefined
+  t.after(async () => {
+    if (child && child.exitCode === null) child.kill()
+    await closed?.catch(() => {})
+    await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 })
+  })
+  await copyFile(resolve('tests/fixtures/dsh-desktop-fixture.exe'), exePath)
+  child = spawn(exePath, [], {
+    cwd: dir,
+    env: { ...process.env, DSH_VD_FIXTURE_MODE: 'multi-window', DSH_VD_FIXTURE_DIALOG_PASSWORD: '1' },
+    stdio: 'ignore',
+  })
+  closed = once(child, 'close')
+  const waitState = async (pred: (s: any) => boolean) => {
+    const deadline = Date.now() + 8000
+    while (Date.now() < deadline) {
+      try {
+        const s = JSON.parse((await readFile(statePath, 'utf8')).replace(/^\uFEFF/, ''))
+        if (pred(s)) return s
+      } catch {}
+      await new Promise(r => setTimeout(r, 40))
+    }
+    throw new Error('Timed out waiting for fixture state')
+  }
+  const initial = await waitState(s => s.mainHwnd > 0)
+  await writeFile(join(dir, 'fixture-command.json'), JSON.stringify({ pid: initial.pid, token: randomUUID(), action: 'open-owned-dialog' }), 'utf8')
+  const withDialog = await waitState(s => s.ownedDialogOpen && s.ownedDialogHwnd > 0 && s.ownedDialogHasPassword)
+  const dialogScan = await scanPasswordRegions(String(withDialog.ownedDialogHwnd), withDialog.pid)
+  assert.equal(dialogScan.complete, true)
+  assert.ok(dialogScan.passwordRegions.length >= 1, 'real Win32 owned dialog password box must be detected')
 })
