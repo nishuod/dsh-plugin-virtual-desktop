@@ -1,6 +1,6 @@
 # Installation
 
-Version `1.0.0-rc.7` targets DeepSeek Harness `^0.2.2-rc.5`. This candidate is unpublished. Currently only tarball installation is supported.
+Version `1.0.0-rc.7` targets DeepSeek Harness `^0.2.2-rc.5`. Download the compiled tarball and `SHA256SUMS` from [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7).
 
 ## Prerequisites
 
@@ -8,18 +8,17 @@ Use Windows x64, Node >=24.9 and .NET 8 Desktop Runtime x64, with Windows Child 
 
 ## Existing Harness profile
 
-Obtain the candidate tarball and matching `SHA256SUMS`. Exit Harness using its application menu. Use the CLI shipped with your installation or use `dsh` from PATH. Replace the example path with your archive location.
+Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with your installation or use `dsh` from PATH. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
 
 ```powershell
-Get-FileHash 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz' -Algorithm SHA256
-dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz' --ignore-scripts
+dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz' --ignore-scripts
 ```
 
 For an upgrade where the CLI requires removal first:
 
 ```powershell
 dsh plugin --profile desktop remove dsh-plugin-virtual-desktop
-dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.2.tgz' --ignore-scripts
+dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz' --ignore-scripts
 ```
 
 The [profile example](examples/desktop-profile/package.json) shows the semver dependency intended for use after registry publication. Historical `.test-dsh-home-*` directories in the development checkout are local test evidence.

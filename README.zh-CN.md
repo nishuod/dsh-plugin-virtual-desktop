@@ -4,13 +4,13 @@
 
 面向 **DeepSeek Harness** 的 Windows 桌面执行层，支持审计和更换模型。插件在 Windows 画中画（PiP）子会话中打开并核验应用窗口，提供截图和 UI Automation（UIA）信息，并为每次授权操作返回证据和失败原因。
 
-候选版 `1.0.0-rc.7` 保证包内版本、归档名（`dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz`）与发布标签（`v1.0.0-rc.7`）严格一致。npm 发布完成前，请使用经过校验的 `.tgz` 安装。[RC4 修复报告](docs/TEST_REPORT_RC4_FIXES.md) · [已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [RC3 预览报告](docs/TEST_REPORT_PREVIEW_RC3.md)
+从 [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7) 下载已编译的安装包和校验文件。[已知限制与安全边界](docs/KNOWN-LIMITATIONS.md)
 
 ## 安装与验证
 
 使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `^0.2.2-rc.5`、Node.js `>=24.9` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
 
-1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` 与 `SHA256SUMS` 放在同一个目录。退出 Harness，在该目录打开 PowerShell。如果 PATH 中没有 `dsh`，请使用 Harness 自带的 CLI。
+1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` 与 `SHA256SUMS` 放在同一个目录。首次安装时，先打开 Harness 一次以初始化桌面 profile。通过应用菜单退出 Harness，在下载目录打开 PowerShell。如果 PATH 中没有 `dsh`，请使用 Harness 自带的 CLI。
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'

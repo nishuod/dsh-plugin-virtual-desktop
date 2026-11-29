@@ -4,13 +4,13 @@ English · [简体中文](README.zh-CN.md)
 
 An auditable, model-independent Windows desktop execution layer for **DeepSeek Harness**. It opens a verified application in a Windows picture-in-picture (PiP) child session, shows the window through screenshots and UI Automation (UIA), and returns evidence and failure reasons for each authorized action.
 
-Candidate `1.0.0-rc.7` keeps package version, archive filename (`dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz`), and release tag (`v1.0.0-rc.7`) strictly 1:1. Before npm publication completes, install from the verified `.tgz` archive. [RC4 fixes report](docs/TEST_REPORT_RC4_FIXES.md) · [Known limitations](docs/KNOWN-LIMITATIONS.md) · [RC3 preview report](docs/TEST_REPORT_PREVIEW_RC3.md)
+Download the compiled package and checksum from [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7). [Known limitations](docs/KNOWN-LIMITATIONS.md)
 
 ## Install and verify
 
 Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0.2.2-rc.5`, Node.js `>=24.9`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
 
-1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` and `SHA256SUMS` in the same folder. Exit Harness and run PowerShell in that folder. Use the CLI shipped with Harness if `dsh` is absent from your PATH.
+1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` and `SHA256SUMS` in the same folder. On a fresh installation, open Harness once to initialize its desktop profile. Quit Harness from the application menu, then run PowerShell in the download folder. Use the CLI shipped with Harness if `dsh` is absent from your PATH.
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'
