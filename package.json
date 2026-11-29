@@ -61,7 +61,7 @@
     "build:debug": "npm run generate && node scripts/build.mjs --sourcemap && npm run typecheck",
     "typecheck": "tsc -p tsconfig.host.json && tsc -p tsconfig.client.json",
     "pretest": "node scripts/prepare-tests.mjs",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:preview-soak": "node --import tsx scripts/preview-soak-regression.mjs",
     "prepack": "npm run build && npm test",
     "verify:package": "node scripts/verify-package.mjs",
