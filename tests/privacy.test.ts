@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { hasInteractiveWindowsDesktop } from '../scripts/windows-desktop-tests.mjs'
 
 const bounds={x:-100,y:50,width:100,height:100}
 const clean:PrivacyScan={complete:true,passwordRegions:[]}
@@ -192,7 +193,7 @@ test('scanResultSchema accepts uncapturedTargets and target provenance fields', 
   assert.equal(parsed.uncapturedTargets?.[0].sourceHwnd, '12345')
 })
 
-test('scanPasswordRegions inspects real Win32 fixture owned dialog password box', { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async t => {
+test('scanPasswordRegions inspects real Win32 fixture owned dialog password box', { skip: !hasInteractiveWindowsDesktop }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-privacy-fx-'))
   const exePath = join(dir, 'dsh-desktop-fixture.exe')
   const statePath = join(dir, 'fixture-state.json')

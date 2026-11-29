@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import { hasInteractiveWindowsDesktop } from '../scripts/windows-desktop-tests.mjs'
 import { WindowsBackgroundInput, type BackgroundInputPort } from '../src/background-input.ts'
 import { NativeRuntime, type DriverPort, type IdentityPort } from '../src/native-runtime.ts'
 import { isWindowInFamily, type WindowFamilyPort } from '../src/window-family.ts'
@@ -12,15 +13,21 @@ function percentile(values: number[], p: number): number {
   return sorted[index]
 }
 
-test('F10 benchmark artifact artifacts/bench/latest.json is UTF-8 without BOM and within C-7 p95 budgets', async () => {
+test('F10 benchmark report has valid encoding measurements and enforces desktop budgets where measured', async () => {
   const latestPath = resolve('artifacts/bench/latest.json')
   const raw = await readFile(latestPath)
   const hasBom = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf
   assert.equal(hasBom, false, 'artifacts/bench/latest.json MUST NOT contain a UTF-8 BOM')
 
   const report = JSON.parse(raw.toString('utf8')) as Record<string, any>
-  assert.equal(report.environment?.platform, 'win32')
+  assert.equal(report.environment?.platform, process.platform)
   assert.ok(Array.isArray(report.measurements) && report.measurements.length >= 2)
+
+  if (!hasInteractiveWindowsDesktop) {
+    assert.equal(report.kind, 'synthetic-local-encoding-microbenchmark')
+    assert.equal(report.benchmarks, undefined)
+    return
+  }
 
   const preInput = report.benchmarks?.preInputFamilyHitTest
   const getWindows = report.benchmarks?.getWindows

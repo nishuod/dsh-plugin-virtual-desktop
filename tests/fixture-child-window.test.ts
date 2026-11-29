@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import koffi from 'koffi'
+import { hasInteractiveWindowsDesktop } from '../scripts/windows-desktop-tests.mjs'
 
-const isWinX64 = process.platform === 'win32' && process.arch === 'x64'
+const isWinX64 = hasInteractiveWindowsDesktop
 const fixtureExeSource = resolve('tests/fixtures/dsh-desktop-fixture.exe')
 
 interface FixtureState {

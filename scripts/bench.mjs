@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import { join, resolve } from 'node:path'
 import { tsImport } from 'tsx/esm/api'
+import { hasInteractiveWindowsDesktop } from './windows-desktop-tests.mjs'
 
 function roundMs(value) {
   return Math.round(value * 1000) / 1000
@@ -267,7 +268,7 @@ for (const profile of profiles) {
   measurements.push({...profile, steps: samples.length, meanEncodingMs: mean('encodingMs'), meanBytes: mean('bytes'), estimatedImageTokensPerStep: mean('estimatedImageTokens'), samples})
 }
 
-const win32Benchmarks = process.platform === 'win32' && process.arch === 'x64'
+const win32Benchmarks = hasInteractiveWindowsDesktop
   ? await runWin32Benchmarks()
   : null
 

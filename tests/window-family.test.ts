@@ -38,8 +38,9 @@ import { DesktopTasks } from '../src/desktop-tasks.ts'
 import type { NativeSession } from '../src/native-session.ts'
 import type { DiagnosticWorker } from '../src/worker-client.ts'
 import { NativeWindowError, type DesktopRuntimeState } from '../src/native-contract.ts'
+import { hasInteractiveWindowsDesktop } from '../scripts/windows-desktop-tests.mjs'
 
-const isWinX64 = process.platform === 'win32' && process.arch === 'x64'
+const isWinX64 = hasInteractiveWindowsDesktop
 const fixtureExeSource = resolve('tests/fixtures/dsh-desktop-fixture.exe')
 
 async function makePng(width = 800, height = 600, bg = '#5577aa') {

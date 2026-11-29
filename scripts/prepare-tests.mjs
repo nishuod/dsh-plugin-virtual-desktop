@@ -11,5 +11,5 @@ if (process.platform === 'win32' && process.arch === 'x64') {
     `/out:${join(fixture, 'dsh-desktop-fixture.exe')}`,
     join(fixture, 'DesktopFixture.cs'),
   ], { stdio: 'inherit', windowsHide: true })
-  execFileSync(process.execPath, ['scripts/bench.mjs'], { stdio: 'inherit' })
 }
+execFileSync(process.execPath, ['scripts/bench.mjs'], { stdio: 'inherit' })
