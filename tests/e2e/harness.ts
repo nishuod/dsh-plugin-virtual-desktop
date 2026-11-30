@@ -55,13 +55,14 @@ import { pluginBuild } from '../../src/build-identity.ts'
 import { redactDiagnostics } from '../../src/redaction.ts'
 import { resolveChildStartPermission, sessionApprovalPolicy } from '../../src/child-start-permission.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { hasInteractiveWindowsDesktop } from '../../scripts/windows-desktop-tests.mjs'
 
 const execFileAsync = promisify(execFile)
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 export const FIXTURE_EXE_SOURCE = join(REPO_ROOT, 'tests', 'fixtures', 'dsh-desktop-fixture.exe')
 export const FIXTURE_MANIFEST_SOURCE = join(REPO_ROOT, 'tests', 'fixtures', 'fixture.manifest')
-export const IS_WIN_X64 = process.platform === 'win32' && process.arch === 'x64'
+export const IS_WIN_X64 = hasInteractiveWindowsDesktop
 
 export type ChildWindowRouting = 'family' | 'strict'
 

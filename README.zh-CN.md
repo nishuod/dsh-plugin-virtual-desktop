@@ -4,7 +4,7 @@
 
 面向 **DeepSeek Harness** 的 Windows 桌面执行层，支持审计和更换模型。插件在 Windows 画中画（PiP）子会话中打开并核验应用窗口，提供截图和 UI Automation（UIA）信息，并为每次授权操作返回证据和失败原因。
 
-从 [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7) 下载已编译的安装包和校验文件。[已知限制与安全边界](docs/KNOWN-LIMITATIONS.md)
+从 [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7) 下载已编译的安装包和校验文件。[已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [子窗口架构设计](docs/CHILD-WINDOW-DESIGN.md)
 
 ## 安装与验证
 
@@ -28,15 +28,15 @@
 
 3. 调用 `desktop_get_diagnostics`，查看 `plugin.version`、`plugin.buildHash` 和 `plugin.builtAt`。如果安装了 VMware Workstation，用 `{"appId":"vmware-workstation"}` 调用 `desktop_open_application`。打开其他允许的应用时，传入可执行文件的绝对 `path`。目标窗口就绪且已授权后，调用 `desktop_get_screenshot` 取得新帧。按[快速入门](docs/QUICKSTART.md)可以完成一次授权点击和结果验证。
 
-只要 profile 仍引用这个安装包，就将它保留在原安装路径。使用其他 profile 时替换命令中的 `desktop`。需要回退时，退出 Harness，核对自己保留的 rc.1 安装包与可信的校验值，然后在该安装包所在目录运行以下命令。
+只要 profile 仍引用这个安装包，就将它保留在原安装路径。使用其他 profile 时替换命令中的 `desktop`。需要回退时，退出 Harness，核对自己保留的 rc.6 安装包与可信的校验值，然后在该安装包所在目录运行以下命令。
 
 ```powershell
-$rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.1.tgz' -ErrorAction Stop).Path
+$rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz' -ErrorAction Stop).Path
 dsh plugin --profile desktop add $rollback --ignore-scripts
 dsh plugin --profile desktop list dsh-plugin-virtual-desktop --depth 0
 ```
 
-列表应显示 `dsh-plugin-virtual-desktop@1.0.0-rc.1`。重新打开 Harness 后，需要重新授权窗口。
+列表应显示 `dsh-plugin-virtual-desktop@1.0.0-rc.6`。重新打开 Harness 后，需要重新授权窗口。
 
 ## 如何看到画面
 

@@ -4,7 +4,7 @@ English · [简体中文](README.zh-CN.md)
 
 An auditable, model-independent Windows desktop execution layer for **DeepSeek Harness**. It opens a verified application in a Windows picture-in-picture (PiP) child session, shows the window through screenshots and UI Automation (UIA), and returns evidence and failure reasons for each authorized action.
 
-Download the compiled package and checksum from [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7). [Known limitations](docs/KNOWN-LIMITATIONS.md)
+Download the compiled package and checksum from [GitHub Release v1.0.0-rc.7](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.7). [Known limitations](docs/KNOWN-LIMITATIONS.md) · [Child-window design](docs/CHILD-WINDOW-DESIGN.md)
 
 ## Install and verify
 
@@ -28,15 +28,15 @@ Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0
 
 3. Call `desktop_get_diagnostics` and check `plugin.version`, `plugin.buildHash`, and `plugin.builtAt`. Then call `desktop_open_application` with `{"appId":"vmware-workstation"}` if VMware Workstation is installed, or pass the absolute `path` to an allowed application. After the window is ready and authorized, call `desktop_get_screenshot` for a fresh frame. See the [quickstart](docs/QUICKSTART.md) for one authorized click and its evidence.
 
-Keep the tarball at the installed path while your profile uses it. Replace `desktop` in the CLI command if you use another profile. For rollback, quit Harness, verify your retained rc.1 tarball against its trusted checksum, and run the following from the folder containing it.
+Keep the tarball at the installed path while your profile uses it. Replace `desktop` in the CLI command if you use another profile. For rollback, quit Harness, verify your retained rc.6 tarball against its trusted checksum, and run the following from the folder containing it.
 
 ```powershell
-$rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.1.tgz' -ErrorAction Stop).Path
+$rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz' -ErrorAction Stop).Path
 dsh plugin --profile desktop add $rollback --ignore-scripts
 dsh plugin --profile desktop list dsh-plugin-virtual-desktop --depth 0
 ```
 
-The list should show `dsh-plugin-virtual-desktop@1.0.0-rc.1`. Reopen Harness and authorize the window again.
+The list should show `dsh-plugin-virtual-desktop@1.0.0-rc.6`. Reopen Harness and authorize the window again.
 
 ## How to see the picture | 如何看到画面
 

@@ -7,10 +7,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const [mode, pluginEntry, jpegPath, executable] = process.argv.slice(2)
 if (!['host-only', 'plugin-first'].includes(mode) || !pluginEntry || !jpegPath) {
-  throw new Error('Usage: node scripts/probe-sharp-host.mjs <host-only|plugin-first> <plugin entry> <JPEG> [DeepSeek Harness.exe]')
+  throw new Error('Usage: node scripts/probe-sharp-host.mjs <host-only|plugin-first> <plugin entry> <JPEG> [DeepSeek Harness.exe] (or set DSH_HARNESS_EXE)')
 }
 
-const hostExecutable = resolve(executable ?? 'D:/deepseek/DeepSeek Harness.exe')
+const rawExecutable = executable ?? process.env.DSH_HARNESS_EXE
+if (!rawExecutable) {
+  throw new Error('Pass the path to DeepSeek Harness.exe as the 4th argument or set DSH_HARNESS_EXE')
+}
+const hostExecutable = resolve(rawExecutable)
 const hostModules = join(dirname(hostExecutable), 'resources', 'app.asar', 'dsh', 'node_modules')
 
 async function probeReadImage(path) {

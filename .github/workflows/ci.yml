@@ -20,6 +20,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: node scripts/export-public-api.mjs --check
+      - run: npm run bench
       - run: npm test
       - run: npm run verify:package
       - run: npm pack --ignore-scripts --json --pack-destination artifacts
@@ -31,7 +32,6 @@ jobs:
           npm run verify:install -- $package.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Isolated install verification failed' }
       - run: npm run eval
-      - run: npm run bench
       - uses: actions/upload-artifact@v4
         with:
           name: validation-artifacts
