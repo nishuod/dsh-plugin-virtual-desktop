@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-virtual-desktop",
-  "version": "1.0.0-rc.7",
+  "version": "1.0.0-rc.8",
   "description": "Auditable, model-independent Windows desktop execution for DeepSeek Harness",
   "type": "module",
   "license": "MIT",

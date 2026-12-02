@@ -359,8 +359,8 @@ test('T4-07: End-to-End Release Verification & Isolated Install Probe', async ()
   // 2. Version & UTF-8 no-BOM JSON checks
   const pkg = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package.json'))
   const lock = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package-lock.json'))
-  assert.equal(pkg.version, '1.0.0-rc.7')
-  assert.equal(lock.version, '1.0.0-rc.7')
+  assert.equal(pkg.version, '1.0.0-rc.8')
+  assert.equal(lock.version, '1.0.0-rc.8')
   assert.equal(pkg.engines?.dsh, '^0.2.2-rc.5')
 
   // 3. Docs sync & historical TEST_REPORT untouched
@@ -372,8 +372,11 @@ test('T4-07: End-to-End Release Verification & Isolated Install Probe', async ()
     readFile(join(REPO_ROOT, 'docs', 'SUPPORTED-PLATFORMS.md'), 'utf8'),
   ])
   assert.match(designDoc, /UI-TARS-2|2509\.02544/)
+  assert.match(apiDoc, /1\.0\.0-rc\.8/)
   assert.match(apiDoc, /1\.0\.0-rc\.7/)
+  assert.match(changelogDoc, /1\.0\.0-rc\.8/)
   assert.match(changelogDoc, /1\.0\.0-rc\.7/)
+  assert.match(limDoc, /1\.0\.0-rc\.8/)
   assert.match(limDoc, /childWindowRouting|1\.0\.0-rc\.7/)
   assert.match(platDoc, /1\.0\.0-rc\.7|childWindowRouting|window-family|窗口族/)
   await assertHistoricalReportsUntouched()
@@ -382,19 +385,25 @@ test('T4-07: End-to-End Release Verification & Isolated Install Probe', async ()
   const { stdout: packOut } = await runNpmScript(['run', 'verify:package'])
   assert.match(packOut, /"status":\s*"passed"/)
 
-  // 5. rc.7 tarball + install smoke
-  const rc7Tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz')
-  const verified = await verifyTarball(rc7Tgz)
-  assert.equal(verified.version, '1.0.0-rc.7')
+  // 5. rc.8 tarball + install smoke
+  const rc8Tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz')
+  const verified = await verifyTarball(rc8Tgz)
+  assert.equal(verified.version, '1.0.0-rc.8')
   const smoke = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'artifacts', 'install-smoke', 'latest.json'))
   assert.equal(smoke.status, 'passed')
-  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.7')
+  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.8')
 
-  // 6. rc.6 & rollback retention
+  // 6. rc.6 & rc.7 rollback retention
   const rc6Tgz = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.6', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
   const rc6Rollback = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
   assert.equal(
     createHash('sha256').update(rc6Tgz).digest('hex'),
     createHash('sha256').update(rc6Rollback).digest('hex'),
+  )
+  const rc7Tgz = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'))
+  const rc7Rollback = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'))
+  assert.equal(
+    createHash('sha256').update(rc7Tgz).digest('hex'),
+    createHash('sha256').update(rc7Rollback).digest('hex'),
   )
 })

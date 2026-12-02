@@ -1,5 +1,25 @@
 # 更新记录
 
+## 1.0.0-rc.8 — 2026-12-02（未发布候选版）
+
+- **P0 · 子会话现代应用文字输入通道（Chromium/Edge/Electron/WinUI3 等非 Win32 `Edit`）**：
+  - 在 `src/native-runtime.ts` 与 `src/background-input.ts` 中为子会话后台文本输入构建四级安全通路，彻底消除先调用 SDK `type_text(x, y)` 触发真实像素点击再报 `background_unavailable` 消耗单帧的副作用缺陷：
+    1. 焦点标准 Win32/WinForms `Edit` 控件沿用 `EM_REPLACESEL`（保留选区）。
+    2. 命中无像素点击的 SDK UIA `ValuePattern` 文本控件时，通过 `element_token` 或 `element_index + snapshot_id`（不传 `x, y`）调用 `type_text`，若 `type_text` 因 `delivery_mode:"background"` 被预派发拒绝（`background_unavailable`），直接调用无 `delivery_mode` 的 `set_value` 完成 UIA 控件写入（排除 `Slider`/`ProgressBar` 等非文本控件，并对写后 `Unverifiable`/读回过期结果严格保持 `outcome: "unknown", frameReusable: false`）。
+    3. 非 XAML 现代窗口（Chromium/Edge/Electron/Qt/WPF 或 `includeTree: false`）在焦点归属与窗口族核验通过时，通过自有 Win32 `WM_CHAR`（`WindowsBackgroundInput.typeText`，`delivery.kind: "WM_KEY_MESSAGES"`，支持 Unicode 与换行归一化，预派发拒绝非法控制字符/空字符）直接投递至焦点 HWND。
+    4. 对确知无法通过上述通道完成的现代应用窗口（如未聚焦的 `Chrome_WidgetWin_*`、无 UIA 命中的 XAML/WinUI3 宿主等），在零副作用预检阶段即抛出 `InputRefused`（`outcome: "refused", frameReusable: true, retryable: true`）并给出可执行恢复指引（`activate`、`includeTree=true` 或 `desktop_clipboard(op="write")` + `Ctrl+V`），严禁在已向 SDK 传 `x, y` 后将 `background_unavailable` 伪装为 `frameReusable: true`，且绝不回退宿主机主桌面。
+- **P1 · `scanChildDesktopPrivacy` Win11 系统壳过滤、`DWMWA_CLOAKED` 识别与失败可观测诊断**：
+  - `src/windows-identity.ts` 新增 `DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED)` 校验，在 `enumVisibleTopLevel()` 跳过 DWM 隐藏（cloaked）窗口并在 `windowShellInfo()` 暴露 `cloaked` 状态（DWM 查询失败时 fail-closed 视为非 cloaked）。
+  - `src/native-runtime.ts` 扩展子会话系统壳过滤白名单，纳入 Win11 `ShellHost.exe`、`Windows.Internal.Shell.TabProxyWindow` 及 Explorer 托盘/溢出/代理类（`NotifyIconOverflowWindow`、`TopLevelWindowForOverflowXamlIsland`、`TaskListThumbnailWnd`、`ForegroundStaging`、`DummyDWMListenerWindow`、`Shell_InputSwitchTopLevelWindow`、`Shell_InputSwitchDismissOverlay`），修复空子会话桌面截屏（`source="desktop"`）与 `desktop_clipboard(op="read")` 误触发 `Empty privacy tree` -> `privacy-scan-unavailable` 的问题。
+  - 严格保留 `T5-G4` 不变量（不跳过无标题无 Owner 的可见应用窗口）；隐私扫描失败时在 `frame.notice`、`clipboard` 拒绝消息与诊断日志中记录脱敏后的窗口诊断（`hwnd`/`pid`/`app`/`class`/脱敏错误摘要，绝不泄露原始窗口标题、用户名或剪贴板内容）。
+- **P1 · `ApplicationLifecycle` 启动进程早退检测**：
+  - `src/application-lifecycle.ts` 在 `waiting_window` 轮询期间通过 `process.kill(pid, 0)`（区分 `ESRCH` 退出与 `EPERM` 存活）检测新启动进程是否提前退出（如 Chrome/Edge 单实例转发秒退），保留 2 秒 launcher 交接宽限期（交接至子 PID 窗口时正常成功），超宽限仍无窗口则提前返回 `status: "timed_out"` 与明确早退诊断，避免空等 20 秒且维持 `clearConflict` 防盲目重复启动语义。
+- **P2 · `F11` 全屏尾随 `WM_KEYUP` 豁免与 `DriverError.*.inner` 报错展开**：
+  - `src/background-input.ts` 的 `key()` 参照 `click()` 的 `VD-20` 逻辑，当 `WM_KEYDOWN` 触发合法窗口几何/启用状态变化（如 `F11` 切换全屏或 `Enter` 弹出对话框）时，在核验窗口身份（PID/线程/根窗口/窗口族归属）与子会话未变更后仍完整投递尾随 `WM_KEYUP`，避免丢键卡键或误报 `unknown`；身份劫持或子会话变更仍立即抛错并跳过 `WM_KEYUP`。
+  - `src/redaction.ts` 新增 `extractDriverErrorInner` / `formatNativeError`，在 `src/native-worker.ts` 与 `src/native-runtime.ts` 展开 `@trycua/cua-driver` `DriverError.*.inner.{tool, errorCode, message, reason}` 并执行常规脱敏，消除错误被吞成裸 `"DriverError.Tool"` 的问题。
+- **版本与契约一致性**：
+  - 版本号递增至 `1.0.0-rc.8`（保持 `engines.dsh: "^0.2.2-rc.5"` 及全部 `1.0.0-rc.4`–`1.0.0-rc.7` 冻结契约零破坏），同步更新 `docs/PUBLIC-API.md`、`docs/KNOWN-LIMITATIONS.md`、`CHANGELOG.md`、`docs/CHANGELOG.md` 与 `tests/golden/contract-snapshot.json`；保留 `1.0.0-rc.7` 归档及全部历史 `docs/TEST_REPORT*.md` 未修改。
+
 ## 1.0.0-rc.7 — 2026-11-27（未发布候选版）
 
 - **Win32 窗口族同源判定与安全边界（`C-2` / `C-3` / `F3`–`F5`）**：

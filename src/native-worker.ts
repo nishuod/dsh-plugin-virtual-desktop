@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { privacyOptionsSchema, redactText, redactionModeSchema } from './privacy.ts'
+import { privacyOptionsSchema, redactionModeSchema } from './privacy.ts'
+import { formatNativeError } from './redaction.ts'
 import {visualOptionsSchema} from './visual-targets.ts'
 import { NativeRuntime } from './native-runtime.ts'
 import { WindowsBackgroundScroller } from './background-scroll.ts'
@@ -98,7 +99,7 @@ process.on('message',(raw:unknown)=>{
       process.send?.({version:1,id,ok:true,value},()=>{ if(request.method==='shutdown') void end() })
     } catch(error) {
       if(!id) { await end();return }
-      process.send?.({version:1,id,ok:false,value:null,error:error instanceof Error?redactText(error.message).slice(0,1000):'执行器失败',...(windowFailure(error) ? {details:windowFailure(error)} : {})})
+      process.send?.({version:1,id,ok:false,value:null,error:formatNativeError(error,'执行器失败','mask').slice(0,1000),...(windowFailure(error) ? {details:windowFailure(error)} : {})})
     }
   })()
 })

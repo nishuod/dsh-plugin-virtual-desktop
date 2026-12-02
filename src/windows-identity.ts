@@ -47,6 +47,7 @@ export class WindowsIdentity {
   private className = this.user.func('int __stdcall GetClassNameW(uintptr_t hwnd, _Out_ uint8_t* name, int capacity)')
   private bounds = this.user.func('int __stdcall GetWindowRect(uintptr_t hwnd, _Out_ int32_t* rect)')
   private extendedBounds = this.dwm.func('int32_t __stdcall DwmGetWindowAttribute(uintptr_t hwnd, uint32_t attribute, _Out_ int32_t* rect, uint32_t size)')
+  private dwmCloaked = this.dwm.func('int32_t __stdcall DwmGetWindowAttribute(uintptr_t hwnd, uint32_t attribute, _Out_ uint32_t* value, uint32_t size)')
   private systemMetric = this.user.func('int __stdcall GetSystemMetrics(int index)')
   private clientRect = this.user.func('int __stdcall GetClientRect(uintptr_t hwnd, _Out_ int32_t* rect)')
   private clientOrigin = this.user.func('int __stdcall ClientToScreen(uintptr_t hwnd, _Inout_ int32_t* point)')
@@ -123,10 +124,14 @@ export class WindowsIdentity {
     } catch { return null }
   }
   responsive(id: string): boolean { return !this.hung(BigInt(id)) }
+  private isCloaked(hwnd: bigint): boolean {
+    const cloaked = [0]
+    return this.dwmCloaked(hwnd, 14, cloaked, 4) === 0 && cloaked[0] !== 0
+  }
   windowShellInfo(id: string, pid: number): {
     shellDesktop: boolean; className: string
     hasOwner?: boolean; isToolWindow?: boolean; enabled?: boolean; enabledPopupHwnd?: string
-    rootHwnd?: string; rootOwnerHwnd?: string; ownerHwnd?: string
+    rootHwnd?: string; rootOwnerHwnd?: string; ownerHwnd?: string; cloaked?: boolean
   } {
     const hwnd = BigInt(id)
     const owner = [0]
@@ -139,12 +144,14 @@ export class WindowsIdentity {
     const ownerHwnd = BigInt(this.getWindow(hwnd, GW_OWNER))
     const popupHwnd = BigInt(this.getWindow(hwnd, GW_ENABLEDPOPUP))
     const exStyle = this.getWindowLong(hwnd, -20) // GWL_EXSTYLE
+    const cloaked = this.isCloaked(hwnd)
     return {
       shellDesktop: hwnd === BigInt(this.shellWindow()),
       className: name.toString('utf16le', 0, length * 2),
       hasOwner: ownerHwnd !== 0n,
       isToolWindow: (exStyle & 0x00000080) !== 0,
       enabled: Boolean(this.enabled(hwnd)),
+      ...(cloaked ? { cloaked: true } : {}),
       ...(validHwnd(rootHwnd) ? { rootHwnd: rootHwnd.toString() } : {}),
       ...(validHwnd(rootOwnerHwnd) ? { rootOwnerHwnd: rootOwnerHwnd.toString() } : {}),
       ...(validHwnd(ownerHwnd) ? { ownerHwnd: ownerHwnd.toString() } : {}),
@@ -248,6 +255,7 @@ export class WindowsIdentity {
         const handle = BigInt(hwnd)
         const order = zOrder++
         if (!this.visible(handle) || this.minimized(handle)) return 1
+        if (this.isCloaked(handle)) return 1
         const rect = [0, 0, 0, 0]
         if (!this.bounds(handle, rect)) return 1
         const bounds = decodeBounds(rect)

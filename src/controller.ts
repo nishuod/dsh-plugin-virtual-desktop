@@ -451,7 +451,11 @@ export class VirtualDesktopController extends Service {
     try {
       const result = await this.native.clipboard(op, text, operationId, connectionId, expectedEpoch, signal)
       // Never persist clipboard contents into diagnostic journals.
-      this.journal.record('clipboard', { operationId, op, outcome: result.outcome, byteLength: result.byteLength, reason: result.reason, elapsedMs: Date.now() - started })
+      this.journal.record('clipboard', {
+        operationId, op, outcome: result.outcome, byteLength: result.byteLength, reason: result.reason,
+        ...(result.outcome === 'refused' ? { diagnostic: result.message } : {}),
+        elapsedMs: Date.now() - started,
+      })
       return result
     } catch (error) {
       this.journal.record('clipboard-failed', { operationId, op, elapsedMs: Date.now() - started, message: error instanceof Error ? error.message : String(error) })
@@ -466,7 +470,7 @@ export class VirtualDesktopController extends Service {
   async captureWithOptions(source:'window'|'desktop',cropJson:string,options:CaptureOptions|undefined,signal:AbortSignal):Promise<DesktopFrame>{
     this.assertOwner('capture');this.assertDesktopIdle()
     const started=Date.now(),frame=await this.native.capture(source,cropJson===''?undefined:JSON.parse(cropJson),signal,undefined,false,options)
-    this.journal.frame(frame);this.journal.record('capture',{id:frame.id,epoch:frame.epoch,width:frame.width,height:frame.height,privacy:frame.privacy,elapsedMs:Date.now()-started})
+    this.journal.frame(frame);this.journal.record('capture',{id:frame.id,epoch:frame.epoch,width:frame.width,height:frame.height,privacy:frame.privacy,...(frame.privacy?.status==='blocked'&&frame.notice?{privacyDiagnostic:frame.notice}:{}),elapsedMs:Date.now()-started})
     return frame
   }
   /** One owner-reviewed manual action. No consent booleans are accepted from model tools. */

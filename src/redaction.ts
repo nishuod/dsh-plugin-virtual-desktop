@@ -17,6 +17,51 @@ export function redactText(value: string, mode: RedactionMode = 'mask'): string 
     .replace(/((?:password|passwd|token|secret|api[-_]?key)\s*[=:]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[redacted]')
 }
 
+export interface DriverErrorInnerInfo {
+  tag?: string
+  tool?: string
+  errorCode?: string
+  message?: string
+  reason?: string
+}
+
+/** Extract structured fields from @trycua/cua-driver UniFFI DriverError.*.inner objects. */
+export function extractDriverErrorInner(error: unknown): DriverErrorInnerInfo | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  const record = error as { tag?: unknown; inner?: unknown }
+  const inner = record.inner
+  if (!inner || typeof inner !== 'object') return undefined
+  const obj = inner as Record<string, unknown>
+  const pick = (key: string) => (typeof obj[key] === 'string' && obj[key].trim() ? obj[key].trim() : undefined)
+  const info: DriverErrorInnerInfo = {
+    ...(typeof record.tag === 'string' && record.tag.trim() ? { tag: record.tag.trim() } : {}),
+    ...(pick('tool') ? { tool: pick('tool') } : {}),
+    ...(pick('errorCode') ? { errorCode: pick('errorCode') } : {}),
+    ...(pick('message') ? { message: pick('message') } : {}),
+    ...(pick('reason') ? { reason: pick('reason') } : {}),
+  }
+  return info.tool || info.errorCode || info.message || info.reason ? info : undefined
+}
+
+/** Expand Error / DriverError.*.inner into a concise, redacted message without swallowing SDK details. */
+export function formatNativeError(error: unknown, fallback: string, mode: RedactionMode = 'mask'): string {
+  const inner = extractDriverErrorInner(error)
+  const rawBase = error instanceof Error
+    ? error.message.trim()
+    : (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string')
+      ? (error as { message: string }).message.trim()
+      : ''
+  const base = rawBase || (inner?.tag ? `DriverError.${inner.tag}` : fallback)
+  if (!inner) return redactText(base, mode)
+  const parts: string[] = []
+  if (inner.tool) parts.push(`tool=${inner.tool}`)
+  if (inner.errorCode) parts.push(`errorCode=${inner.errorCode}`)
+  if (inner.message && inner.message !== base) parts.push(inner.message)
+  if (inner.reason && inner.reason !== base && inner.reason !== inner.message) parts.push(inner.reason)
+  const combined = parts.length > 0 ? `${base} (${parts.join('; ')})` : base
+  return redactText(combined.replace(/\\\\\.\\pipe\\[^\s"';)]+/gi, '<pipe>'), mode)
+}
+
 /** Logs and exported diagnostics ALWAYS enforce strict mask redaction regardless of redactionMode. */
 export function redactDiagnostics<T>(value: T): T {
   return scrub(value, false, 'mask')

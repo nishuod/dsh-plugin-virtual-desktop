@@ -5,10 +5,11 @@ import sharp from 'sharp'
 import { projectTargetBounds, suggestedTargets } from './accessibility-targets.ts'
 import {extractVisualTargets,visualDifference,screenshotSha256,imagePixelHash,type VisualOptions} from './visual-targets.ts'
 import { maskScreenshot, scanPasswordRegions, redactText, titleIsPrivate, type CaptionButton, type PrivacyOptions, type PrivacyScanner, type PrivacyScan, type PrivacyTarget, type RedactionMode } from './privacy.ts'
+import { extractDriverErrorInner, formatNativeError } from './redaction.ts'
 import { CuaDriver, ActionEffect, type WindowInfo, type CuaDriverLike } from '@trycua/cua-driver'
 import { WindowsIdentity } from './windows-identity.ts'
 import { BackgroundScrollRefused, type WindowsBackgroundScroller } from './background-scroll.ts'
-import { BackgroundInputRefused, type WindowsBackgroundInput } from './background-input.ts'
+import { BackgroundInputRefused, isXamlWindowClass, type WindowsBackgroundInput } from './background-input.ts'
 import { imagePoint, cropSchema, operationSchema, NativeWindowError, windowFailure, windowControlRequestSchema, clipboardRequestSchema, MAX_CLIPBOARD_BYTES, type DesktopFrame, type DesktopRuntimeState, type DesktopWindow, type DesktopReceipt, type DesktopOperation, type WindowDiscovery, type NativeRestoreResult, type WindowControlResult, type ClipboardResult } from './native-contract.ts'
 import type { ClipboardPort } from './child-clipboard.ts'
 import type { ValueCheck } from './task-contract.ts'
@@ -21,17 +22,45 @@ export interface CaptureOptions {
   includeTargets?: boolean
 }
 
+interface SdkTextElement {
+  id: string
+  elementIndex?: bigint
+  elementToken?: string
+  role: string
+  label: string
+  enabled: boolean
+  inWebContent: boolean
+  actions: readonly string[]
+  depth: number
+  frame: { x: number; y: number; width: number; height: number }
+}
+
 interface KnownWindow { public: DesktopWindow; raw: WindowInfo; birth: string; boundRect?: {x:number;y:number;width:number;height:number} }
-interface FrameRecord { public: DesktopFrame; boundHwnd: bigint; targetHwnd: bigint; targetPid: number; rect: {x:number;y:number;width:number;height:number}; screen: {x:number;y:number;width:number;height:number}; source: {x:number;y:number;width:number;height:number}; rawWidth:number;rawHeight:number;foreground: string; used: boolean; visualRawHash?:string; captionTargets?:ReadonlyMap<string,CaptionButton>; targetAliases?:ReadonlyMap<string,string>; sdkElementLabels?:ReadonlyMap<string,string> }
+interface FrameRecord { public: DesktopFrame; boundHwnd: bigint; targetHwnd: bigint; targetPid: number; rect: {x:number;y:number;width:number;height:number}; screen: {x:number;y:number;width:number;height:number}; source: {x:number;y:number;width:number;height:number}; rawWidth:number;rawHeight:number;foreground: string; used: boolean; visualRawHash?:string; captionTargets?:ReadonlyMap<string,CaptionButton>; targetAliases?:ReadonlyMap<string,string>; sdkElementLabels?:ReadonlyMap<string,string>; sdkSnapshotId?:string; sdkTextElements?:readonly SdkTextElement[] }
 interface Limits { frameAgeMs: number; maxDimension: number; imageBytes: number; privacy?:PrivacyOptions; visualCandidates?:VisualOptions; redactionMode?: RedactionMode; childWindowRouting?: ChildWindowRouting }
 type ActionCoordinates = Pick<DesktopReceipt, 'coordinates' | 'sourceScale' | 'sourcePoint' | 'effectivePoint' | 'effectivePointSpace' | 'hitTest' | 'delivery' | 'nextTool' | 'evidence' | 'visualVerification'>
-type BackgroundInput = Pick<WindowsBackgroundInput, 'key' | 'doubleClick'> & Partial<Pick<WindowsBackgroundInput, 'click' | 'drag' | 'tryMinimizeCaption' | 'replaceText' | 'captionButtons'>>
+type BackgroundInput = Pick<WindowsBackgroundInput, 'key' | 'doubleClick'> & Partial<Pick<WindowsBackgroundInput, 'click' | 'drag' | 'tryMinimizeCaption' | 'replaceText' | 'typeText' | 'captionButtons'>>
 type CaptionBounds = ReturnType<WindowsBackgroundInput['captionButtons']>
 export type IdentityPort = Pick<WindowsIdentity,'assertInteractive'|'process'|'window'|'windowShellInfo'|'rawTopLevelCount'|'acquireLease'|'movePointer'> & Partial<Pick<WindowsIdentity,'rawWindowDiscovery'|'responsive'|'restoreWindow'|'restoredWindow'|'clientBounds'|'enumVisibleTopLevel'|'activateWindow'|'closeWindow'|'isWindowAliveAndVisible'|'windowFamilyInfo'|'isChildWindow'>>
 export type DriverPort = Pick<CuaDriverLike,'listWindows'|'getWindowState'|'getDesktopState'|'callTool'|'shutdown'> & {uniffiDestroy?:()=>void}
 const deniedApps = /^(?:childsessionhost|deepseek harness|codex|chatgpt|credentialuibroker|logonui|lockapp|consent|keepass(?:xc)?|1password|bitwarden|cmd|powershell|pwsh|windowsterminal|conhost)\.exe$/i
-const childShellApps = /^(?:startmenuexperiencehost|shellexperiencehost|searchhost|searchapp|searchui|textinputhost)\.exe$/i
-const explorerShellClasses = new Set(['progman', 'workerw', 'shell_traywnd', 'shell_secondarytraywnd'])
+const childShellApps = /^(?:startmenuexperiencehost|shellexperiencehost|shellhost|searchhost|searchapp|searchui|textinputhost)\.exe$/i
+const explorerShellClasses = new Set([
+  'progman', 'workerw', 'shell_traywnd', 'shell_secondarytraywnd',
+  'notifyiconoverflowwindow', 'toplevelwindowforoverflowxamlisland',
+  'tasklistthumbnailwnd', 'foregroundstaging', 'dummydwmlistenerwindow',
+  'shell_inputswitchtoplevelwindow', 'shell_inputswitchdismissoverlay',
+])
+const childShellClasses = new Set(['windows.internal.shell.tabproxywindow'])
+const xamlModernApps = /^(?:notepad|calculatorapp|calc|applicationframehost|photos|systemsettings)\.exe$/i
+const chromiumModernClasses = /^(?:Chrome_WidgetWin_|Chrome_RenderWidgetHostHWND)/i
+const otherBackgroundBlockedClasses = /^(?:gdkWindowToplevel|SALFRAME)$/i
+const preMutationUiaErrorCodes = new Set([
+  'stale_snapshot', 'stale_token', 'element_not_found', 'unsupported_pattern',
+  'read_only', 'value_pattern_is_read_only', 'invalid_arguments',
+  'background_unavailable', 'element_index_required', 'snapshot_id_required',
+])
+const preMutationUiaMessagePattern = /does not (?:support|implement) ValuePattern|value_pattern_is_read_only|not in (?:the UIA )?cache|not a UIA element|stale[_ ]?(?:snapshot|token|element)|requires (?:window_id|snapshot_id|element_index)|snapshot_id_required|element_index_required/i
 const safeKey = /^(?:[a-z0-9]|return|enter|tab|escape|up|down|left|right|space|delete|backspace|home|end|pageup|pagedown|f[1-9]|f1[0-2])$/i
 class InputRefused extends Error {}
 const containsPoint=(bounds:{x:number;y:number;width:number;height:number},x:number,y:number)=>
@@ -130,8 +159,11 @@ export class NativeRuntime {
     if (!this.childSession) return undefined
     if (childShellApps.test(image)) return `shell-process:${image.toLowerCase()}`
     const shell = prefetchedShell ?? this.identity.windowShellInfo(id.toString(), pid)
+    if (shell.cloaked === true) return `dwm-cloaked:${shell.className}`
     if (shell.shellDesktop) return 'shell-desktop:GetShellWindow'
-    if (image.toLowerCase() === 'explorer.exe' && explorerShellClasses.has(shell.className.toLowerCase())) return `explorer-class:${shell.className}`
+    const lowerClass = shell.className.toLowerCase()
+    if (childShellClasses.has(lowerClass)) return `shell-class:${shell.className}`
+    if (image.toLowerCase() === 'explorer.exe' && explorerShellClasses.has(lowerClass)) return `explorer-class:${shell.className}`
     return undefined
   }
   async listWindows(): Promise<DesktopWindow[]> {
@@ -441,6 +473,7 @@ export class NativeRuntime {
       const desktopPrivacy = await this.scanChildDesktopPrivacy(driver)
       let scan = desktopPrivacy.scan
       let combinedTitle = desktopPrivacy.title
+      let diagnostic = desktopPrivacy.diagnostic ?? scan.diagnostic
       // Also scan the entire bound window family explicitly in case any family window was omitted by listWindows.
       if (scan.complete && this.selected) {
         const selectedScan = await this.scanBoundFamilyPrivacy(
@@ -451,7 +484,8 @@ export class NativeRuntime {
           desktopPrivacy.scannedHwnds,
         )
         if (!selectedScan.complete) {
-          scan = { complete: false, passwordRegions: [...scan.passwordRegions, ...selectedScan.passwordRegions], reason: selectedScan.reason ?? 'privacy-scan-unavailable' }
+          diagnostic ??= selectedScan.diagnostic
+          scan = { complete: false, passwordRegions: [...scan.passwordRegions, ...selectedScan.passwordRegions], reason: selectedScan.reason ?? 'privacy-scan-unavailable', ...(diagnostic ? { diagnostic } : {}) }
         } else {
           scan = { ...scan, passwordRegions: [...scan.passwordRegions, ...selectedScan.passwordRegions] }
           combinedTitle = [combinedTitle, selectedScan.windowTitle, this.selected.public.title].filter(Boolean).join('\n')
@@ -467,10 +501,11 @@ export class NativeRuntime {
           : scan.passwordRegions.length > 0
             ? 'password-field-visible'
             : (scan.reason ?? 'privacy-scan-unavailable')
-        this.state.lastResult = `剪贴板读取已因隐私规则拒绝（${reason}）`
+        const diagSuffix = !titleBlocked && diagnostic ? `（${redactText(diagnostic, 'mask')}）` : ''
+        this.state.lastResult = `剪贴板读取已因隐私规则拒绝（${reason}）${diagSuffix}`.slice(0, 1000)
         return remember({
           operationId: input.operationId, op: 'read', outcome: 'refused', reason,
-          message: `命中隐私保护规则（${reason}），已拒绝读取子会话剪贴板且未读取任何内容`,
+          message: `命中隐私保护规则（${reason}），已拒绝读取子会话剪贴板且未读取任何内容${diagSuffix}`.slice(0, 1000),
         })
       }
       try {
@@ -757,6 +792,14 @@ export class NativeRuntime {
     }
     return { hwnds, titleByHwnd }
   }
+  private formatPrivacyWindowDiag(hwnd: string, pid: number, app?: string, className?: string, bounds?: { width: number; height: number }, detail?: string): string {
+    const parts = [`hwnd=${hwnd}`, `pid=${pid}`]
+    if (app) parts.push(`app=${app.slice(0, 64)}`)
+    if (className) parts.push(`class=${className.slice(0, 96)}`)
+    if (bounds) parts.push(`size=${Math.round(bounds.width)}x${Math.round(bounds.height)}`)
+    if (detail) parts.push(`detail=${detail.slice(0, 160)}`)
+    return redactText(parts.join(' '), 'mask').slice(0, 320)
+  }
   private async scanBoundFamilyPrivacy(
     window: KnownWindow | undefined,
     targetHwnd: bigint,
@@ -765,9 +808,19 @@ export class NativeRuntime {
     skipHwnds?: ReadonlySet<string>,
   ): Promise<PrivacyScan> {
     const targetStr = targetHwnd.toString()
-    const primary = skipHwnds?.has(targetStr)
+    const rawPrimary = skipHwnds?.has(targetStr)
       ? { complete: true, passwordRegions: [] }
       : await this.privacyScanner(targetStr, targetPid, options)
+    const decorateIncomplete = (scan: PrivacyScan, hwndStr: string, pid: number): PrivacyScan => {
+      if (scan.complete) return scan
+      let className: string | undefined
+      try { className = this.identity.windowShellInfo(hwndStr, pid).className } catch {}
+      return {
+        ...scan,
+        diagnostic: this.formatPrivacyWindowDiag(hwndStr, pid, window?.public.app, className, undefined, scan.diagnostic ?? scan.reason),
+      }
+    }
+    const primary = decorateIncomplete(rawPrimary, targetStr, targetPid)
     if (!window) return primary
     const { hwnds, titleByHwnd } = this.collectFamilyHwnds(window.raw.windowId, window.public.pid, targetHwnd)
     const extraHwnds = hwnds.filter(h => h !== targetHwnd && !skipHwnds?.has(h.toString()))
@@ -775,6 +828,7 @@ export class NativeRuntime {
 
     let complete = primary.complete
     let reason = primary.reason
+    let diagnostic = primary.diagnostic
     const passwordRegions = [...primary.passwordRegions]
     const extraUncaptured: PrivacyTarget[] = [...(primary.uncapturedTargets ?? [])]
     const titles: string[] = []
@@ -786,10 +840,11 @@ export class NativeRuntime {
     }
     for (const hwnd of extraHwnds) {
       const hwndStr = hwnd.toString()
-      const extra = await this.privacyScanner(hwndStr, window.public.pid)
+      const extra = decorateIncomplete(await this.privacyScanner(hwndStr, window.public.pid), hwndStr, window.public.pid)
       if (!extra.complete) {
         complete = false
         reason ??= extra.reason ?? 'privacy-scan-unavailable'
+        diagnostic ??= extra.diagnostic
       }
       passwordRegions.push(...extra.passwordRegions)
       for (const t of extra.targets ?? []) {
@@ -807,13 +862,14 @@ export class NativeRuntime {
       ...primary,
       complete,
       ...(reason ? { reason } : {}),
+      ...(diagnostic ? { diagnostic } : {}),
       passwordRegions,
       ...(mergedUncaptured.length > 0 ? { uncapturedTargets: mergedUncaptured } : {}),
       ...(ownedPopupTargets > 0 ? { ownedPopupTargets } : {}),
       ...(titles.length > 0 ? { windowTitle: titles.join('\n') } : {}),
     }
   }
-  private async scanChildDesktopPrivacy(driver: DriverPort): Promise<{ scan: PrivacyScan; title: string; summaryTree: string; bounds: { x: number; y: number; width: number; height: number }; scannedHwnds: Set<string> }> {
+  private async scanChildDesktopPrivacy(driver: DriverPort): Promise<{ scan: PrivacyScan; title: string; summaryTree: string; bounds: { x: number; y: number; width: number; height: number }; scannedHwnds: Set<string>; diagnostic?: string }> {
     const listed = await driver.listWindows({ onScreenOnly: true })
     const candidates: WindowInfo[] = [...listed.windows]
     const seenHwnds = new Set(candidates.map(w => w.windowId.toString()))
@@ -828,7 +884,7 @@ export class NativeRuntime {
         seenHwnds.add(hwndStr)
       }
     }
-    const visibleApps: { hwnd: string; pid: number; title: string; app: string; bounds: { x: number; y: number; width: number; height: number } }[] = []
+    const visibleApps: { hwnd: string; pid: number; title: string; app: string; image: string; className: string; bounds: { x: number; y: number; width: number; height: number } }[] = []
     const allTitles: string[] = []
     const scannedHwnds = new Set<string>()
     let maxRight = 0, maxBottom = 0
@@ -836,32 +892,41 @@ export class NativeRuntime {
       if (!raw.pid || raw.minimized || raw.bounds.width <= 1 || raw.bounds.height <= 1) continue
       maxRight = Math.max(maxRight, raw.bounds.x + raw.bounds.width)
       maxBottom = Math.max(maxBottom, raw.bounds.y + raw.bounds.height)
+      const hwndStr = raw.windowId.toString()
       let proc: ReturnType<IdentityPort['process']>
       try { proc = this.identity.process(raw.pid) }
-      catch {
+      catch (error) {
         // Cannot verify a visible process on child desktop -> fail closed.
-        return { scan: { complete: false, passwordRegions: [], reason: 'unverified-desktop-process' }, title: '', summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds }
+        const diagnostic = this.formatPrivacyWindowDiag(hwndStr, raw.pid, raw.appName || undefined, undefined, raw.bounds, formatNativeError(error, 'process-unverified', 'mask'))
+        return { scan: { complete: false, passwordRegions: [], reason: 'unverified-desktop-process', diagnostic }, title: '', summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds, diagnostic }
       }
       if (deniedApps.test(proc.image)) {
-        return { scan: { complete: false, passwordRegions: [], reason: 'denied-app-visible' }, title: raw.title, summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds }
+        const diagnostic = this.formatPrivacyWindowDiag(hwndStr, raw.pid, proc.image, undefined, raw.bounds, 'denied-app-visible')
+        return { scan: { complete: false, passwordRegions: [], reason: 'denied-app-visible', diagnostic }, title: raw.title, summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds, diagnostic }
       }
+      if (this.childSession && childShellApps.test(proc.image)) continue
+      let shellInfo: ReturnType<IdentityPort['windowShellInfo']>
       try {
-        if (this.isChildShellWindow(raw.windowId, raw.pid, proc.image)) continue
-      } catch {
-        return { scan: { complete: false, passwordRegions: [], reason: 'unverified-desktop-window' }, title: '', summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds }
+        shellInfo = this.identity.windowShellInfo(hwndStr, raw.pid)
+        if (this.isChildShellWindow(raw.windowId, raw.pid, proc.image, shellInfo)) continue
+      } catch (error) {
+        const diagnostic = this.formatPrivacyWindowDiag(hwndStr, raw.pid, proc.image, undefined, raw.bounds, formatNativeError(error, 'window-unverified', 'mask'))
+        return { scan: { complete: false, passwordRegions: [], reason: 'unverified-desktop-window', diagnostic }, title: '', summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds, diagnostic }
       }
       allTitles.push(raw.title)
-      visibleApps.push({ hwnd: raw.windowId.toString(), pid: raw.pid, title: raw.title, app: raw.appName || proc.image, bounds: raw.bounds })
+      visibleApps.push({ hwnd: hwndStr, pid: raw.pid, title: raw.title, app: raw.appName || proc.image, image: proc.image, className: shellInfo.className, bounds: raw.bounds })
     }
     if (visibleApps.length > 16) {
-      return { scan: { complete: false, passwordRegions: [], reason: 'too-many-windows-for-privacy-scan' }, title: allTitles.join('\n'), summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds }
+      const diagnostic = redactText(`visibleApps=${visibleApps.length} limit=16`, 'mask')
+      return { scan: { complete: false, passwordRegions: [], reason: 'too-many-windows-for-privacy-scan', diagnostic }, title: allTitles.join('\n'), summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds, diagnostic }
     }
     const passwordRegions: PrivacyScan['passwordRegions'] = []
     for (const app of visibleApps) {
       const scan = await this.privacyScanner(app.hwnd, app.pid)
       scannedHwnds.add(app.hwnd)
       if (!scan.complete) {
-        return { scan: { complete: false, passwordRegions, reason: scan.reason ?? 'privacy-scan-unavailable' }, title: allTitles.join('\n'), summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds }
+        const diagnostic = this.formatPrivacyWindowDiag(app.hwnd, app.pid, app.image, app.className, app.bounds, scan.diagnostic ?? scan.reason ?? 'privacy-scan-unavailable')
+        return { scan: { complete: false, passwordRegions, reason: scan.reason ?? 'privacy-scan-unavailable', diagnostic }, title: allTitles.join('\n'), summaryTree: '', bounds: { x: 0, y: 0, width: 1, height: 1 }, scannedHwnds, diagnostic }
       }
       if (scan.windowTitle) allTitles.push(scan.windowTitle)
       passwordRegions.push(...scan.passwordRegions)
@@ -902,6 +967,8 @@ export class NativeRuntime {
     let verifiedChildDesktop = false
     let desktopTitle = ''
     let sdkElements: Array<{ id: string; label: string; role: string; frame?: { x: number; y: number; width: number; height: number } }> = []
+    let sdkSnapshotId: string | undefined
+    let sdkTextElements: SdkTextElement[] = []
     if (source==='window' && window) {
       const beforeScan=await this.scanBoundFamilyPrivacy(window,targetHwnd,targetPid)
       const captured = await driver.getWindowState({pid:targetPid, windowId:targetHwnd, includeScreenshot:true, includeAccessibilityTree:includeTree || Boolean(check), maxElements:400, maxDepth:15, maxDimension:4096})
@@ -911,10 +978,12 @@ export class NativeRuntime {
         throw new Error('执行器未返回有效窗口截图；请重新截图')
       }
       bytes=Buffer.from(captured.images[0].dataBase64,'base64')
+      sdkSnapshotId = typeof captured.snapshotId === 'string' && captured.snapshotId.trim() ? captured.snapshotId.trim() : undefined
       const sdkTree = captured.treeMarkdown ?? ''
       let filteredElements = captured.elements
       let filteredSdkTree = sdkTree
       sdkElements = extractSdkElementRefs(filteredElements, filteredSdkTree)
+      sdkTextElements = extractSdkTextElements(filteredElements)
       if (!includeTree) {
         // REQ-4: When includeTree=false, explicitly mark accessibility.status='omitted' instead of 'limited'.
         tree = ''
@@ -968,6 +1037,7 @@ export class NativeRuntime {
         uncapturedTargets: uncapturedControls,
         windowTitle:[beforeScan.windowTitle,afterScan.windowTitle].filter(Boolean).join('\n'),
         complete:beforeScan.complete&&afterScan.complete,
+        ...(beforeScan.diagnostic || afterScan.diagnostic ? { diagnostic: beforeScan.diagnostic ?? afterScan.diagnostic } : {}),
         passwordRegions:[...beforeScan.passwordRegions,...afterScan.passwordRegions],
         ownedPopupTargets,
       }
@@ -976,6 +1046,7 @@ export class NativeRuntime {
         filteredElements = filtered.elements
         filteredSdkTree = filtered.tree
         sdkElements = extractSdkElementRefs(filteredElements, filteredSdkTree)
+        sdkTextElements = extractSdkTextElements(filteredElements)
         if (includeTree && accessibility) {
           tree = filteredSdkTree.slice(0, maxTreeChars)
           const treeTruncated = captured.truncated === true || tree.length < filteredSdkTree.length
@@ -1042,7 +1113,10 @@ export class NativeRuntime {
       visualContent = channels.some(channel => channel.stdev > 5)
     }
     if(epoch!==this.state.epoch || !['observing','enabled'].includes(this.state.status))throw new Error('截图期间许可已改变')
-    const frame: DesktopFrame = {id:randomUUID(),windowId:source==='window'?(window?.public.id ?? null):null,epoch,capturedAt:Date.now(),width:encoded.info.width,height:encoded.info.height,mimeType:'image/jpeg',data:encoded.data.toString('base64'),source,tree,scale:{rawWidth:region.width,rawHeight:region.height,width:encoded.info.width,height:encoded.info.height},...(rebound ? {notice:'目标窗口已移动或缩放，已自动重绑；请使用本次新截图坐标'} : {}),...(valueCheck ? { valueCheck } : {})}
+    const privacyNotice = masked.privacy.status === 'blocked' && !masked.privacy.titleMatched && privacyScan.diagnostic
+      ? redactText(`隐私扫描阻断（${masked.privacy.reason ?? 'privacy-scan-unavailable'}）：${privacyScan.diagnostic}`, 'mask').slice(0, 1000)
+      : undefined
+    const frame: DesktopFrame = {id:randomUUID(),windowId:source==='window'?(window?.public.id ?? null):null,epoch,capturedAt:Date.now(),width:encoded.info.width,height:encoded.info.height,mimeType:'image/jpeg',data:encoded.data.toString('base64'),source,tree,scale:{rawWidth:region.width,rawHeight:region.height,width:encoded.info.width,height:encoded.info.height},...(rebound ? {notice:'目标窗口已移动或缩放，已自动重绑；请使用本次新截图坐标'} : privacyNotice ? {notice:privacyNotice} : {}),...(valueCheck ? { valueCheck } : {})}
     frame.privacy=masked.privacy
     let captionTargets:ReadonlyMap<string,CaptionButton>|undefined
     let targetAliases:ReadonlyMap<string,string>|undefined
@@ -1106,8 +1180,10 @@ export class NativeRuntime {
     if (visualContent !== undefined) frame.visualContent = visualContent
     // Keep full accessibility targets on the internal frame record so subsequent desktop_click_target still works.
     const internalPublic: DesktopFrame = accessibility ? { ...frame, accessibility } : frame
-    this.frame = {public:internalPublic,boundHwnd:window?.raw.windowId??0n,targetHwnd,targetPid,rect,screen,foreground:rect.foreground,used:false,source:{...region},rawWidth:meta.width,rawHeight:meta.height,visualRawHash,captionTargets,targetAliases,sdkElementLabels}
-    this.state.lastResult=rebound ? '目标窗口已移动或缩放，已自动重绑并取得新截图' : '已取得新的真实观察；截图并不代表任务完成'
+    this.frame = {public:internalPublic,boundHwnd:window?.raw.windowId??0n,targetHwnd,targetPid,rect,screen,foreground:rect.foreground,used:false,source:{...region},rawWidth:meta.width,rawHeight:meta.height,visualRawHash,captionTargets,targetAliases,sdkElementLabels,...(masked.suppressTree ? {} : {sdkSnapshotId,sdkTextElements})}
+    this.state.lastResult=masked.privacy.status==='blocked'
+      ? (privacyNotice ?? `截图因隐私保护阻断（${masked.privacy.reason ?? 'privacy-scan-unavailable'}）`)
+      : rebound ? '目标窗口已移动或缩放，已自动重绑并取得新截图' : '已取得新的真实观察；截图并不代表任务完成'
     return frame
   }
   private readCaptionBounds(targets:PrivacyTarget[],window:KnownWindow|undefined,targetHwnd?:bigint):CaptionBounds|undefined {
@@ -1208,7 +1284,7 @@ export class NativeRuntime {
           // A successful dispatch can change the target's availability before the next capture.
           const failure = windowFailure(error)
           if (failure) receipt.postAction = failure
-          const detail = error instanceof Error ? error.message : '截图失败'
+          const detail = formatNativeError(error, '截图失败', this.redactionMode)
           receipt.message = `${message}；动作后无法截图：${detail}`.slice(0,1000)
         }
       }
@@ -1224,7 +1300,7 @@ export class NativeRuntime {
       return {
         operationId:operation.operationId,
         outcome:refused ? 'refused' : 'unknown',
-        message:error instanceof Error ? error.message.slice(0,1000) : '动作结果未知',
+        message:formatNativeError(error, '动作结果未知', this.redactionMode).slice(0,1000),
         after:null,
         frameReusable,
         retryable: frameReusable,
@@ -1347,24 +1423,165 @@ export class NativeRuntime {
     let point: {x:number;y:number}
     try {point=imagePoint(action.x,action.y,frame.public,frame.source)} catch {throw new InputRefused('坐标超出已批准的截图；未发送输入')}
     diagnostics.sourcePoint=point
-    if(this.childSession&&operation.delivery==='background'&&action.type==='type'&&this.backgroundInput?.replaceText){
+    if(this.childSession&&operation.delivery==='background'&&action.type==='type'){
       signal.throwIfAborted()
+      if(!action.text||action.text.length>2000||action.text.includes('\0')){
+        throw new InputRefused('输入文本超出限制或包含非法空字符；未发送输入')
+      }
       const now=validateTarget()
       if(!sameRect(now,frame.rect)||now.foreground!==frame.foreground)throw new InputRefused('文本输入前窗口状态改变；未发送输入')
       if(frame.screen.width<=2||frame.screen.height<=2||frame.rawWidth<=0||frame.rawHeight<=0){
         throw new InputRefused('窗口尺寸过小，无法映射物理屏幕坐标；未发送输入')
       }
-      try{
-        const screenPoint={
-          x:frame.screen.x+1+Math.floor(point.x*(frame.screen.width-2)/frame.rawWidth),
-          y:frame.screen.y+1+Math.floor(point.y*(frame.screen.height-2)/frame.rawHeight),
+      const screenPoint={
+        x:frame.screen.x+1+Math.floor(point.x*(frame.screen.width-2)/frame.rawWidth),
+        y:frame.screen.y+1+Math.floor(point.y*(frame.screen.height-2)/frame.rawHeight),
+      }
+      // Route 1: Focused standard Win32/WinForms EDIT via EM_REPLACESEL (preserves selection).
+      if(this.backgroundInput?.replaceText){
+        try{
+          diagnostics.effectivePoint=screenPoint;diagnostics.effectivePointSpace='physical-screen-pixels'
+          diagnostics.delivery={kind:'EM_REPLACESEL',command:null}
+          const sent=this.backgroundInput.replaceText(targetId,targetPid,screenPoint,action.text)
+          if(sent){dispatchGuard.dispatched=true;return '已向授权焦点编辑控件替换所选文本；请核验新观察'}
+          delete diagnostics.effectivePoint;delete diagnostics.effectivePointSpace;delete diagnostics.delivery
+        }catch(error){if(error instanceof BackgroundInputRefused)throw new InputRefused(error.message);dispatchGuard.dispatched=true;throw error}
+      }
+      const targetProc=this.validateIdentity(window)
+      const targetShell=this.identity.windowShellInfo(targetId,targetPid)
+      const isXamlHost=isXamlModernTarget(targetShell.className,targetProc.image)
+      const isBlockedModern=isBackgroundTypeBlockedTarget(targetShell.className,targetProc.image)
+      const matchedSdkEdit=findSdkEditableElement(frame,screenPoint)
+      let uiaRefusalReason:string|undefined
+      const trySdkUiaValueType=async(matched:SdkTextElement):Promise<string|undefined>=>{
+        const targetHandle=matched.elementToken
+          ? {element_token:matched.elementToken}
+          : {element_index:'__ELEMENT_INDEX__',snapshot_id:frame.sdkSnapshotId}
+        const formatUiaJson=(argsObj:Record<string,unknown>):string=>{
+          let raw=JSON.stringify(argsObj).replace('"__WINDOW_ID__"',targetId)
+          if(!matched.elementToken&&matched.elementIndex!==undefined){
+            raw=raw.replace('"__ELEMENT_INDEX__"',matched.elementIndex.toString())
+          }
+          return raw
         }
-        diagnostics.effectivePoint=screenPoint;diagnostics.effectivePointSpace='physical-screen-pixels'
-        diagnostics.delivery={kind:'EM_REPLACESEL',command:null}
-        const sent=this.backgroundInput.replaceText(targetId,targetPid,screenPoint,action.text)
-        if(sent){dispatchGuard.dispatched=true;return '已向授权焦点编辑控件替换所选文本；请核验新观察'}
-        delete diagnostics.effectivePoint;delete diagnostics.effectivePointSpace;delete diagnostics.delivery
-      }catch(error){if(error instanceof BackgroundInputRefused)throw new InputRefused(error.message);dispatchGuard.dispatched=true;throw error}
+        const uiaJson=formatUiaJson({
+          pid:targetPid,
+          window_id:'__WINDOW_ID__',
+          delivery_mode:'background',
+          ...targetHandle,
+          text:action.text,
+        })
+        const driver=await this.connect()
+        signal.throwIfAborted()
+        let trySetValueFallback=false
+        try{
+          const uiaResult=await driver.callTool('type_text',uiaJson,{signal})
+          if(uiaResult.action?.effect===ActionEffect.Refused||isPreMutationUiaResult(uiaResult)){
+            uiaRefusalReason=formatToolResultError(uiaResult)
+            trySetValueFallback=uiaResult.errorCode?.trim().toLowerCase()==='background_unavailable'
+            if(!trySetValueFallback)return undefined
+          }else{
+            dispatchGuard.dispatched=true
+            if(uiaResult.isError||uiaResult.action?.effect===ActionEffect.Partial||uiaResult.action?.effect===ActionEffect.SuspectedNoop){
+              throw new Error(`输入效果未确认：${formatToolResultError(uiaResult)}`)
+            }
+            diagnostics.effectivePoint=point
+            diagnostics.effectivePointSpace='sdk-image-pixels'
+            diagnostics.delivery={kind:'sdk',command:null}
+            diagnostics.evidence?.push({channel:'uia',result:'sdk type_text via UIA ValuePattern (no pixel click)',targetId:matched.id})
+            return '已通过 UIA 控件值通道写入文本；请核验新观察'
+          }
+        }catch(error){
+          if(dispatchGuard.dispatched)throw error
+          if(isPreMutationUiaError(error)){
+            uiaRefusalReason=formatNativeError(error,'uia-value-unavailable',this.redactionMode)
+            trySetValueFallback=extractDriverErrorInner(error)?.errorCode?.trim().toLowerCase()==='background_unavailable'
+            if(!trySetValueFallback)return undefined
+          }else{
+            dispatchGuard.dispatched=true
+            throw error
+          }
+        }
+        if(!trySetValueFallback)return undefined
+        // If SDK type_text rejected delivery_mode:"background" on a Chromium window before trying UIA ValuePattern,
+        // call SDK set_value directly (which takes no delivery_mode and no x/y pixel coordinates).
+        signal.throwIfAborted()
+        const latestBeforeSet=validateTarget()
+        if(!sameRect(latestBeforeSet,frame.rect)||latestBeforeSet.foreground!==frame.foreground){
+          throw new InputRefused('文本输入前窗口状态改变；未发送输入')
+        }
+        const setValueJson=formatUiaJson({
+          pid:targetPid,
+          window_id:'__WINDOW_ID__',
+          ...targetHandle,
+          value:action.text,
+        })
+        try{
+          const setResult=await driver.callTool('set_value',setValueJson,{signal})
+          if(setResult.action?.effect===ActionEffect.Refused||isPreMutationUiaResult(setResult)){
+            uiaRefusalReason=formatToolResultError(setResult)
+            return undefined
+          }
+          dispatchGuard.dispatched=true
+          if(setResult.isError||setResult.action?.effect===ActionEffect.Partial||setResult.action?.effect===ActionEffect.SuspectedNoop){
+            throw new Error(`输入效果未确认：${formatToolResultError(setResult)}`)
+          }
+          diagnostics.effectivePoint=point
+          diagnostics.effectivePointSpace='sdk-image-pixels'
+          diagnostics.delivery={kind:'sdk',command:null}
+          diagnostics.evidence?.push({channel:'uia',result:'sdk set_value via UIA ValuePattern (no pixel click)',targetId:matched.id})
+          return '已通过 UIA 控件值通道写入文本；请核验新观察'
+        }catch(error){
+          if(dispatchGuard.dispatched)throw error
+          if(isPreMutationUiaError(error)){
+            uiaRefusalReason=formatNativeError(error,'uia-value-unavailable',this.redactionMode)
+            return undefined
+          }
+          dispatchGuard.dispatched=true
+          throw error
+        }
+      }
+      // Route 2: SDK UIA ValuePattern (no x,y pixel click) for XAML/WinUI3 and non-web UIA inputs (e.g. Omnibox).
+      let triedUiaValue=false
+      if(matchedSdkEdit&&(isXamlHost||!matchedSdkEdit.inWebContent||!this.backgroundInput?.typeText)){
+        triedUiaValue=true
+        const uiaDone=await trySdkUiaValueType(matchedSdkEdit)
+        if(uiaDone)return uiaDone
+      }
+      // Route 3: Direct Win32 WM_CHAR to verified focused HWND for non-XAML modern apps (Chromium/Edge/Electron/Qt/WPF).
+      if(!isXamlHost&&this.backgroundInput?.typeText){
+        signal.throwIfAborted()
+        const latest=validateTarget()
+        if(!sameRect(latest,frame.rect)||latest.foreground!==frame.foreground)throw new InputRefused('文本输入前窗口状态改变；未发送输入')
+        try{
+          diagnostics.effectivePoint=screenPoint;diagnostics.effectivePointSpace='physical-screen-pixels'
+          diagnostics.delivery={kind:'WM_KEY_MESSAGES',command:null}
+          const sent=this.backgroundInput.typeText(targetId,targetPid,screenPoint,action.text)
+          if(sent){
+            dispatchGuard.dispatched=true
+            diagnostics.evidence?.push({channel:'coordinates',result:'WM_CHAR to verified focused HWND'})
+            return '已向授权焦点控件投递后台文本输入（WM_CHAR）；请核验新观察'
+          }
+          delete diagnostics.effectivePoint;delete diagnostics.effectivePointSpace;delete diagnostics.delivery
+        }catch(error){if(error instanceof BackgroundInputRefused)throw new InputRefused(error.message);dispatchGuard.dispatched=true;throw error}
+      }
+      // Route 2b: If matched element was web content and WM_CHAR could not run (e.g. unfocused), try zero-click UIA ValuePattern.
+      if(!triedUiaValue&&matchedSdkEdit){
+        signal.throwIfAborted()
+        const latest=validateTarget()
+        if(!sameRect(latest,frame.rect)||latest.foreground!==frame.foreground)throw new InputRefused('文本输入前窗口状态改变；未发送输入')
+        const uiaDone=await trySdkUiaValueType(matchedSdkEdit)
+        if(uiaDone)return uiaDone
+      }
+      // Route 4: Zero-side-effect pre-check before falling through to SDK type_text(x, y),
+      // which would pixel-click (x, y) and then fail with background_unavailable on Chromium/XAML/GTK/VCL.
+      if(isBlockedModern){
+        const reasonDetail=uiaRefusalReason?`（UIA 原因：${uiaRefusalReason.slice(0,180)}）`:''
+        const guidance=isXamlHost
+          ? `目标窗口（${targetShell.className}）为 XAML/WinUI3 应用，未命中可写入的 UIA ValuePattern 控件${reasonDetail}；未发送输入。请使用 includeTree=true 重新截图并确保坐标落在输入框内，或使用 desktop_clipboard(op="write") 写入纯文本后发送 Ctrl+V 粘贴。`
+          : `目标窗口（${targetShell.className}）不支持 SDK 后台坐标打字，且当前未命中可用 UIA ValuePattern 或授权焦点 WM_CHAR 通道${reasonDetail}；未发送输入。请先点击输入框或调用 desktop_window_control(action="activate") 建立焦点，或使用 desktop_clipboard(op="write") 写入纯文本后发送 Ctrl+V 粘贴。`
+        throw new InputRefused(guidance)
+      }
     }
     if (this.childSession && operation.delivery === 'background' && action.type === 'click' &&
       action.button === 'left' && action.count === 1 && this.backgroundInput?.tryMinimizeCaption &&
@@ -1497,9 +1714,14 @@ export class NativeRuntime {
     diagnostics.effectivePointSpace='sdk-image-pixels'
     diagnostics.delivery={kind:'sdk',command:null}
     const result=await driver.callTool(tool,json,{signal})
-    if (result.action?.effect===ActionEffect.Refused) throw new InputRefused(`执行器拒绝：${result.errorCode ?? result.text.slice(0,300)}`)
+    if (result.action?.effect===ActionEffect.Refused) throw new InputRefused(`执行器拒绝：${formatToolResultError(result)}`)
     dispatchGuard.dispatched = true
-    if (result.isError || result.action?.effect===ActionEffect.Partial || result.action?.effect===ActionEffect.SuspectedNoop) throw new Error(`输入效果未确认：${result.errorCode ?? result.text.slice(0,300)}`)
+    if (result.isError || result.action?.effect===ActionEffect.Partial || result.action?.effect===ActionEffect.SuspectedNoop) {
+      const extra = result.errorCode === 'background_unavailable' && action.type === 'type' && this.childSession
+        ? '；可使用 desktop_clipboard(op="write") 配合 Ctrl+V 粘贴'
+        : ''
+      throw new Error(`输入效果未确认：${formatToolResultError(result)}${extra}`)
+    }
     if (action.type==='clear') {
       signal.throwIfAborted()
       const now=validateTarget()
@@ -1541,6 +1763,115 @@ export class NativeRuntime {
   }
 }
 function sameRect(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number}) { return a.x===b.x && a.y===b.y && a.width===b.width && a.height===b.height }
+
+function isXamlModernTarget(className: string | undefined, image: string | undefined): boolean {
+  return isXamlWindowClass(className) || Boolean(image && xamlModernApps.test(image))
+}
+
+function isBackgroundTypeBlockedTarget(className: string | undefined, image: string | undefined): boolean {
+  return isXamlModernTarget(className, image) ||
+    Boolean(className && (chromiumModernClasses.test(className) || otherBackgroundBlockedClasses.test(className)))
+}
+
+function formatToolResultError(result: { errorCode?: string; text?: string }): string {
+  const code = result.errorCode?.trim()
+  const text = result.text?.trim().slice(0, 300)
+  if (code && text && text !== code && !text.startsWith(`${code}:`)) return `${code}: ${text}`
+  return code || text || 'unknown-error'
+}
+
+function isPreMutationUiaResult(result: { isError?: boolean; errorCode?: string; text?: string; action?: { effect?: ActionEffect } }): boolean {
+  if (!result.isError) return false
+  if (result.action?.effect !== undefined && result.action.effect !== ActionEffect.Refused) return false
+  const code = result.errorCode?.trim().toLowerCase()
+  if (code && preMutationUiaErrorCodes.has(code)) return true
+  return Boolean(result.text && preMutationUiaMessagePattern.test(result.text))
+}
+
+function isPreMutationUiaError(error: unknown): boolean {
+  const inner = extractDriverErrorInner(error)
+  if (inner?.errorCode && preMutationUiaErrorCodes.has(inner.errorCode.toLowerCase())) return true
+  const raw = [inner?.message, inner?.reason, error instanceof Error ? error.message : ''].filter(Boolean).join(' ')
+  return Boolean(raw && preMutationUiaMessagePattern.test(raw))
+}
+
+const editableSdkRoles = new Set([
+  'edit', 'textfield', 'text_field', 'searchbox', 'search_box',
+  'combobox', 'combo_box', 'spinbutton', 'spin_button',
+])
+const nonTextValueRoles = new Set([
+  'slider', 'progressbar', 'progress_bar', 'scrollbar', 'scroll_bar', 'thumb',
+  'checkbox', 'check_box', 'radio', 'radiobutton', 'radio_button',
+  'button', 'menuitem', 'menu_item', 'tab', 'tabitem', 'tab_item',
+])
+
+function extractSdkTextElements(
+  elements: Array<{
+    elementIndex?: bigint
+    elementToken?: string
+    role: string
+    depth?: number
+    label?: string
+    enabled?: boolean
+    inWebContent?: boolean
+    actions?: readonly string[]
+    frame?: { x: number; y: number; w?: number; h?: number; width?: number; height?: number }
+  }> | undefined,
+): SdkTextElement[] {
+  const out: SdkTextElement[] = []
+  for (const element of elements ?? []) {
+    if (element.enabled === false) continue
+    const rawFrame = element.frame
+    const width = rawFrame ? (rawFrame.w ?? rawFrame.width ?? 0) : 0
+    const height = rawFrame ? (rawFrame.h ?? rawFrame.height ?? 0) : 0
+    if (!rawFrame || width <= 0 || height <= 0) continue
+    const role = element.role.trim().toLowerCase()
+    const actions = (element.actions ?? []).map(a => a.trim().toLowerCase())
+    const supportsValue = (actions.includes('set_value') || actions.includes('value')) && !nonTextValueRoles.has(role)
+    const inWebContent = element.inWebContent === true
+    const isEditable = supportsValue || editableSdkRoles.has(role) || (role === 'document' && !inWebContent)
+    if (!isEditable) continue
+    const id = element.elementToken ?? (element.elementIndex !== undefined ? String(element.elementIndex) : '')
+    if (!id) continue
+    out.push({
+      id,
+      ...(element.elementIndex !== undefined ? { elementIndex: element.elementIndex } : {}),
+      ...(element.elementToken ? { elementToken: element.elementToken } : {}),
+      role,
+      label: (element.label ?? '').trim(),
+      enabled: true,
+      inWebContent,
+      actions,
+      depth: element.depth ?? 0,
+      frame: { x: rawFrame.x, y: rawFrame.y, width, height },
+    })
+  }
+  return out
+}
+
+function findSdkEditableElement(frame: FrameRecord, screenPoint: { x: number; y: number }): SdkTextElement | undefined {
+  const localX = screenPoint.x - frame.screen.x
+  const localY = screenPoint.y - frame.screen.y
+  const candidates = (frame.sdkTextElements ?? []).filter(elem => {
+    const hasHandle = Boolean(elem.elementToken) || (elem.elementIndex !== undefined && Boolean(frame.sdkSnapshotId))
+    if (!hasHandle) return false
+    return localX >= elem.frame.x && localX < elem.frame.x + elem.frame.width &&
+      localY >= elem.frame.y && localY < elem.frame.y + elem.frame.height
+  })
+  if (!candidates.length) return undefined
+  candidates.sort((a, b) => {
+    const aVal = Number(a.actions.includes('set_value') || a.actions.includes('value'))
+    const bVal = Number(b.actions.includes('set_value') || b.actions.includes('value'))
+    if (bVal !== aVal) return bVal - aVal
+    const aDoc = Number(a.role === 'document')
+    const bDoc = Number(b.role === 'document')
+    if (aDoc !== bDoc) return aDoc - bDoc
+    const areaDiff = (a.frame.width * a.frame.height) - (b.frame.width * b.frame.height)
+    if (areaDiff !== 0) return areaDiff
+    return b.depth - a.depth
+  })
+  return candidates[0]
+}
 
 function normalizeTargetId(id?: string): string | undefined {
   if (!id) return undefined

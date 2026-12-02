@@ -1,5 +1,5 @@
 {
-  "contractVersion": "1.0.0-rc.7",
+  "contractVersion": "1.0.0-rc.8",
   "tools": {
     "all": [
       "desktop_click",

@@ -10,6 +10,19 @@ export type ApplicationAuthorization = (reason: string) => Promise<void | (() =>
 const pathKey = (path: string) => path.replaceAll('/','\\').toLowerCase()
 const errorTitle = /\berror\b|unrecoverable|fatal|错误|失败|崩溃/i
 
+export function defaultProcessAlive(pid: number): boolean | undefined {
+  if (!Number.isInteger(pid) || pid <= 0) return undefined
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'ESRCH') return false
+    if (code === 'EPERM') return true
+    return undefined
+  }
+}
+
 interface UncertainRecord {
   result: ApplicationResult
   observedWindowIds: string[]
@@ -72,7 +85,13 @@ export class ApplicationLifecycle {
   private receipts = new Map<string,{key:string;result:ApplicationResult}>()
   private uncertain = new Map<string,UncertainRecord>()
   private progress?: {status:string;stage:string;startedAt:number;elapsedMs:number;operationId:string}
-  constructor(private readonly native: Port, private readonly resolve = resolveApplication, private readonly waitMs = 20000) {}
+  constructor(
+    private readonly native: Port,
+    private readonly resolve = resolveApplication,
+    private readonly waitMs = 20000,
+    private readonly isProcessAlive: (pid: number) => boolean | undefined = defaultProcessAlive,
+    private readonly earlyExitGraceMs = 2000,
+  ) {}
   snapshot(){return this.progress?{...this.progress,elapsedMs:this.busy?Date.now()-this.progress.startedAt:this.progress.elapsedMs}:null}
   assertIdle(): void { if(this.busy) throw new Error('应用启动与绑定正在进行，请等待结果或终止连接') }
   /** VD-05: Drop cached uncertain records when a connection closes or resets. */
@@ -192,9 +211,26 @@ export class ApplicationLifecycle {
       setStage('waiting_window')
       const deadline=Date.now()+this.waitMs
       let previous='',target:DesktopWindow|undefined
+      let exitedAt: number | undefined
+      let earlyExited = false
+      const earlyExitEnabled = !reused && pid !== undefined && this.earlyExitGraceMs >= 0 && this.earlyExitGraceMs < this.waitMs
       while(Date.now()<deadline){
         await guard();candidates=await matches();await guard()
         lastObserved = candidates
+        if (candidates.length > 0) {
+          exitedAt = undefined
+        } else if (earlyExitEnabled && pid !== undefined) {
+          const alive = this.isProcessAlive(pid)
+          if (alive === false) {
+            exitedAt ??= Date.now()
+            if (Date.now() - exitedAt >= this.earlyExitGraceMs) {
+              earlyExited = true
+              break
+            }
+          } else if (alive === true) {
+            exitedAt = undefined
+          }
+        }
         const failure=candidates.find(w=>applicationWindowKind(w,app.adapter)==='error')
         if(failure)return remember(result('app_error',`应用显示错误窗口：${failure.title}。没有绑定该错误窗口。`,{window:failure,pid:failure.pid}))
         const main=candidates.filter(w=>applicationWindowKind(w,app.adapter)==='main')
@@ -209,11 +245,23 @@ export class ApplicationLifecycle {
           if(selectedMain.id===previous){target=selectedMain;break}
           previous=selectedMain.id
         } else previous=''
-        await delay(400,undefined,{signal})
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) break
+        const graceRemaining = exitedAt !== undefined
+          ? Math.max(10, this.earlyExitGraceMs - (Date.now() - exitedAt))
+          : 400
+        await delay(Math.min(400, remaining, graceRemaining),undefined,{signal})
       }
-      if(!target)return remember(result(candidates.length?'needs_review':'timed_out',candidates.length?
-        '应用窗口已出现，但尚无匹配的主窗口证据。请调用 desktop_get_windows / desktop_select_window 或在面板核对并授权；没有重复启动。':'在等待期限内没有可验证的应用窗口。结果未确认，请检查后再处理，不要重复启动；确认进程已退出后可传 clearConflict=true 重试。',
-        {window:candidates[0],pid:candidates[0]?.pid??pid,reused}))
+      if(!target){
+        if(earlyExited && candidates.length === 0){
+          return remember(result('timed_out',
+            `已启动的应用进程（PID ${pid}）在出现可验证窗口前已提前退出，未继续空等；可能为单实例应用将请求转发至已有实例（如 Chrome/Edge 共享宿主机用户配置）或启动闪退。请关闭宿主机冲突实例或使用独立配置启动，确认后传 clearConflict=true 重试，没有重复启动。`,
+            {pid,reused:false}))
+        }
+        return remember(result(candidates.length?'needs_review':'timed_out',candidates.length?
+          '应用窗口已出现，但尚无匹配的主窗口证据。请调用 desktop_get_windows / desktop_select_window 或在面板核对并授权；没有重复启动。':'在等待期限内没有可验证的应用窗口。结果未确认，请检查后再处理，不要重复启动；确认进程已退出后可传 clearConflict=true 重试。',
+          {window:candidates[0],pid:candidates[0]?.pid??pid,reused}))
+      }
       setStage('bind');await guard()
       bound=await this.native.select(target.id,false,signal,scope.epoch)
       if(bound.connectionId!==scope.connectionId||bound.childSessionId!==scope.childSessionId||bound.parentSessionId!==scope.parentSessionId||

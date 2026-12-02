@@ -32,8 +32,10 @@ export interface BackgroundInputPort {
   getOwner?(hwnd: bigint): bigint
   familyTopLevels?(root: bigint): readonly bigint[]
   focus(thread: number): bigint
+  windowClass?(hwnd: bigint): string | undefined
   standardEdit?(hwnd:bigint):boolean
   replaceSelection?(hwnd:bigint,text:string):SendResult
+  charScanCode?(codeUnit: number): number
   clientPoint(hwnd: bigint, point: Point): ClientPoint | undefined
   childAt(hwnd: bigint, point: Point): bigint
   hitTest(hwnd: bigint, point: Point, timeoutMs?: number): number | undefined
@@ -43,7 +45,12 @@ export interface BackgroundInputPort {
   send(hwnd: bigint, message: number, wParam: bigint, lParam: bigint, timeoutMs: number): SendResult
 }
 const signedWord = (value: number) => Number.isInteger(value) && value >= -32768 && value <= 32767
-const sameWindow = (a: TargetWindow, b: TargetWindow | undefined) => b && a.pid === b.pid && a.thread === b.thread && a.root === b.root && a.bounds.every((n, i) => n === b.bounds[i])
+const sameWindowIdentity = (a: TargetWindow, b: TargetWindow | undefined): b is TargetWindow => !!b && a.pid === b.pid && a.thread === b.thread && a.root === b.root
+const sameWindow = (a: TargetWindow, b: TargetWindow | undefined) => sameWindowIdentity(a, b) && a.bounds.every((n, i) => n === b.bounds[i])
+const xamlWindowClassPattern = /^(?:ApplicationFrameWindow|WinUIDesktopWin32WindowClass|Windows\.UI\.Core\.CoreWindow|Microsoft\.UI\.Content\.DesktopChildSiteBridge)$/i
+export function isXamlWindowClass(className?: string): boolean {
+  return Boolean(className && xamlWindowClassPattern.test(className.trim()))
+}
 const packPoint = (x: number, y: number) => (BigInt(y & 0xffff) << 16n) | BigInt(x & 0xffff)
 const hitClasses:Record<number,string>={[-2]:'HTERROR',[-1]:'HTTRANSPARENT',0:'HTNOWHERE',1:'HTCLIENT',2:'HTCAPTION',3:'HTSYSMENU',4:'HTGROWBOX',5:'HTMENU',6:'HTHSCROLL',7:'HTVSCROLL',8:'HTMINBUTTON',9:'HTMAXBUTTON',10:'HTLEFT',11:'HTRIGHT',12:'HTTOP',13:'HTTOPLEFT',14:'HTTOPRIGHT',15:'HTBOTTOM',16:'HTBOTTOMLEFT',17:'HTBOTTOMRIGHT',18:'HTBORDER',19:'HTOBJECT',20:'HTCLOSE',21:'HTHELP'}
 const captionHits={minimize:8,maximize:9,close:20} as const
@@ -217,8 +224,38 @@ export class WindowsBackgroundInput {
         }
       }
       const send = (vk: number, up: boolean, extended: boolean) => {
-        validate()
         const flags = 1n | BigInt(port.scanCode(vk) & 0xff) << 16n | (extended ? 1n << 24n : 0n) | (up ? 0xc0000000n : 0n)
+        if (up && sent > 0) {
+          if (port.sessionOf(pid) !== session) {
+            throw new Error('后台按键期间子会话变化；已投递部分结果未知')
+          }
+          const currentRoot = port.window(root)
+          const currentFocused = port.window(focus)
+          if (sameWindow(window, currentRoot) && sameWindow(focused, currentFocused) && isFamilyWindowEnabled(port, root, window, currentFocused)) {
+            this.send(port, focus, 0x101, BigInt(vk), flags, sent)
+            sent++
+            return
+          }
+          // VD-20 parity: F11 fullscreen or Enter opening/closing a dialog on WM_KEYDOWN legitimately
+          // changes window geometry/enabled state before trailing WM_KEYUP. Complete key-up on the
+          // verified same window identity so keys are not left stuck down, and keep action delivered.
+          if (currentRoot && currentFocused) {
+            if (!sameWindowIdentity(window, currentRoot) || !sameWindowIdentity(focused, currentFocused) ||
+                !this.belongsToTarget(port, root, pid, root, currentRoot) ||
+                !this.belongsToTarget(port, root, pid, focus, currentFocused)) {
+              throw new Error('后台按键期间窗口身份变化；已投递部分结果未知')
+            }
+            port.send(focus, 0x101, BigInt(vk), flags, 750)
+            sent++
+            return
+          }
+          if ((currentRoot && !sameWindowIdentity(window, currentRoot)) ||
+              (currentFocused && !sameWindowIdentity(focused, currentFocused))) {
+            throw new Error('后台按键期间窗口身份变化；已投递部分结果未知')
+          }
+          return
+        }
+        validate()
         this.send(port, focus, up ? 0x101 : 0x100, BigInt(vk), flags, sent)
         sent++
       }
@@ -283,6 +320,54 @@ export class WindowsBackgroundInput {
       const result=port.replaceSelection!(focus,text)
       if(result==='access-denied')throw new BackgroundInputRefused('Windows 拒绝文本输入；未发送输入')
       if(result!=='delivered')throw new Error('文本替换消息结果未知；未重放，请检查新观察')
+      return true
+    })
+  }
+  typeText(rootId: string, pid: number, point: Point, text: string): boolean {
+    if (!text || text.length > 2000 || text.includes('\0')) throw new BackgroundInputRefused('文本参数无效；未发送输入')
+    if (!signedWord(point.x) || !signedWord(point.y)) throw new BackgroundInputRefused('文本输入坐标无效；未发送输入')
+    const normalized = text.replace(/\r\n/g, '\r').replace(/\n/g, '\r')
+    for (let i = 0; i < normalized.length; i++) {
+      const code = normalized.charCodeAt(i)
+      if ((code < 0x20 && code !== 0x0d && code !== 0x09) || code === 0x7f) {
+        throw new BackgroundInputRefused('文本包含不支持的控制字符；请使用按键动作发送控制键，未发送输入')
+      }
+    }
+    const { root, port, session, window } = this.target(rootId, pid, this.routing === 'family')
+    return port.withPerMonitorV2(() => {
+      const resolved = this.resolveFamilyFocus(port, root, pid, window)
+      if (!resolved.valid || !resolved.focused) {
+        if (window.enabled === false) throw this.modalBlockedError(port, root)
+        return false
+      }
+      const { targetThread, focus, focused } = resolved
+      if (isXamlWindowClass(port.windowClass?.(root)) || isXamlWindowClass(port.windowClass?.(focus))) {
+        return false
+      }
+      const local = port.clientPoint(focus, point)
+      if (!local || local.x < 0 || local.y < 0 || local.x >= local.width || local.y >= local.height) return false
+      let sent = 0
+      for (let i = 0; i < normalized.length; i++) {
+        const currentRoot = port.window(root)
+        const currentFocused = port.window(focus)
+        if (!sameWindow(window, currentRoot) || !sameWindow(focused, currentFocused) || port.sessionOf(pid) !== session) {
+          if (sent) throw new Error('后台文本输入期间窗口身份或位置变化；已投递部分结果未知')
+          throw new BackgroundInputRefused('文本输入前目标窗口身份或位置变化；未发送输入')
+        }
+        if (!isFamilyWindowEnabled(port, root, window, currentFocused)) {
+          if (sent) throw new Error('后台文本输入期间目标窗口已禁用；已投递部分结果未知')
+          throw new BackgroundInputRefused('文本输入前目标窗口已禁用；未发送输入')
+        }
+        if (port.focus(targetThread) !== focus) {
+          if (sent) throw new Error('后台文本输入期间焦点已变化；已投递部分结果未知')
+          throw new BackgroundInputRefused('文本输入前焦点已变化；未发送输入')
+        }
+        const code = normalized.charCodeAt(i)
+        const scan = port.charScanCode ? (port.charScanCode(code) & 0xff) : 0
+        const lParam = 1n | (BigInt(scan) << 16n)
+        this.send(port, focus, 0x0102, BigInt(code), lParam, sent)
+        sent++
+      }
       return true
     })
   }
@@ -449,6 +534,7 @@ function createWin32Port(): BackgroundInputPort {
   const gui = koffi.struct({ cbSize: 'uint32_t', flags: 'uint32_t', active: 'uintptr_t', focus: 'uintptr_t', capture: 'uintptr_t', menuOwner: 'uintptr_t', moveSize: 'uintptr_t', caret: 'uintptr_t', rect: koffi.array('int32_t', 4) })
   const threadInfo = user.func('int __stdcall GetGUIThreadInfo(uint32_t thread, _Inout_ void* info)')
   const scan = user.func('uint32_t __stdcall MapVirtualKeyW(uint32_t key, uint32_t type)')
+  const vkKeyScan = user.func('int16_t __stdcall VkKeyScanW(uint16_t ch)')
   const attach = user.func('int __stdcall AttachThreadInput(uint32_t from, uint32_t to, int attach)')
   const getState = user.func('int __stdcall GetKeyboardState(_Out_ uint8_t* state)')
   const setState = user.func('int __stdcall SetKeyboardState(uint8_t* state)')
@@ -521,9 +607,17 @@ function createWin32Port(): BackgroundInputPort {
       bytes.writeUInt32LE(bytes.length)
       return threadInfo(thread, bytes) ? BigInt(koffi.decode(bytes, gui).focus) : 0n
     },
+    windowClass(hwnd) {
+      const buffer = Buffer.alloc(512), length = className(hwnd, buffer, 256)
+      return length > 0 ? buffer.toString('utf16le', 0, length * 2) : undefined
+    },
     standardEdit(hwnd){
       const buffer=Buffer.alloc(512),length=className(hwnd,buffer,256)
       return length>0&&/^(?:Edit|WindowsForms10\.EDIT\..+)$/i.test(buffer.toString('utf16le',0,length*2))
+    },
+    charScanCode(codeUnit) {
+      const mapped = vkKeyScan(codeUnit & 0xffff)
+      return mapped === -1 ? 0 : (scan(mapped & 0xff, 0) & 0xff)
     },
     replaceSelection(hwnd,text){
       setLastError(0)

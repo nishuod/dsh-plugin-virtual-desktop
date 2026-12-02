@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { win32 } from 'node:path'
 import { z } from 'zod'
 import sharp from 'sharp'
+import { redactText } from './redaction.ts'
 
 export const privacyRectangleSchema = z.strictObject({ x:z.number().finite(), y:z.number().finite(), width:z.number().positive().finite(), height:z.number().positive().finite() })
 export const privacyOptionsSchema = z.strictObject({
@@ -29,6 +30,7 @@ export interface PrivacyScan {
   targets?: PrivacyTarget[]
   uncapturedTargets?: PrivacyTarget[]
   reason?: string
+  diagnostic?: string
   windowTitle?: string
   ownedPopupTargets?: number
 }
@@ -160,19 +162,34 @@ export const scanResultSchema = z.strictObject({
 })
 const scanResult = scanResultSchema
 
+function summarizePrivacyScanFailure(error: unknown): string {
+  const err = error as { killed?: boolean; signal?: string; code?: string | number; stderr?: string; message?: string }
+  if (err?.killed || err?.signal === 'SIGTERM' || err?.code === 'ETIMEDOUT') return 'scan-timeout'
+  const raw = typeof err?.stderr === 'string' && err.stderr.trim()
+    ? err.stderr
+    : (error instanceof Error ? error.message : String(error ?? ''))
+  const known = /(Empty privacy tree|Incomplete privacy tree|Identity mismatch|Unbounded password control|Password tree limit|Privacy DPI context unavailable|Privileged control changed during geometry sampling)/i.exec(raw)
+  if (known) return known[1]
+  const firstLine = raw.split(/\r?\n/).map(line => line.trim()).find(Boolean)
+  if (!firstLine) return 'scan-error'
+  return redactText(firstLine, 'mask').slice(0, 160)
+}
+
 export const scanPasswordRegions: PrivacyScanner = async (hwnd, pid, options) => {
-  if(process.platform !== 'win32' || !/^\d+$/.test(hwnd) || !Number.isSafeInteger(pid) || pid < 1) return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable'}
+  if(process.platform !== 'win32' || !/^\d+$/.test(hwnd) || !Number.isSafeInteger(pid) || pid < 1) return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable',diagnostic:'invalid-window-or-platform'}
   const systemRoot=process.env.SystemRoot
-  if(!systemRoot || !win32.isAbsolute(systemRoot)) return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable'}
+  if(!systemRoot || !win32.isAbsolute(systemRoot)) return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable',diagnostic:'missing-systemroot'}
   try {
     const stdout=await new Promise<string>((resolve,reject)=>{
       const child=execFile(win32.join(systemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
         ['-NoLogo','-NoProfile','-NonInteractive','-Mta','-EncodedCommand',Buffer.from(scanScript,'utf16le').toString('base64')],
-        {windowsHide:true,timeout:5000,maxBuffer:128*1024,encoding:'utf8'},(error,stdout)=>error?reject(error):resolve(stdout))
+        {windowsHide:true,timeout:5000,maxBuffer:128*1024,encoding:'utf8'},(error,stdout,stderr)=>error?reject(Object.assign(error,{stderr})):resolve(stdout))
       child.stdin?.end(JSON.stringify({hwnd,pid,targetStability:options?.targetStability===true}))
     })
     return scanResult.parse(JSON.parse(stdout.replace(/^\uFEFF/,'')))
-  } catch { return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable'} }
+  } catch (error) {
+    return {complete:false,passwordRegions:[],reason:'privacy-scan-unavailable',diagnostic:summarizePrivacyScanFailure(error)}
+  }
 }
 
 export function titleIsPrivate(title:string,options:PrivacyOptions={}):boolean {

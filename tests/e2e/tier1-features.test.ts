@@ -1335,15 +1335,15 @@ test('T1-G11-05: historical docs/TEST_REPORT*.md files remain unmodified', async
 })
 
 // ============================================================================
-// G12 (F13): Version 1.0.0-rc.7, Packaging & Rollback Retention (T1-G12-01 .. T1-G12-05)
+// G12 (F13): Version 1.0.0-rc.8, Packaging & Rollback Retention (T1-G12-01 .. T1-G12-05)
 // ============================================================================
 
-test('T1-G12-01: package.json and package-lock.json match 1.0.0-rc.7 and engines.dsh === "^0.2.2-rc.5"', async () => {
+test('T1-G12-01: package.json and package-lock.json match 1.0.0-rc.8 and engines.dsh === "^0.2.2-rc.5"', async () => {
   const pkg = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package.json'))
   const lock = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package-lock.json'))
-  assert.equal(pkg.version, '1.0.0-rc.7')
-  assert.equal(lock.version, '1.0.0-rc.7')
-  assert.equal(lock.packages?.['']?.version, '1.0.0-rc.7')
+  assert.equal(pkg.version, '1.0.0-rc.8')
+  assert.equal(lock.version, '1.0.0-rc.8')
+  assert.equal(lock.packages?.['']?.version, '1.0.0-rc.8')
   assert.equal(pkg.engines?.dsh, '^0.2.2-rc.5')
 })
 
@@ -1361,29 +1361,37 @@ test('T1-G12-03: npm run verify:package passes with zero .map/.ts/.cs/src/tests 
   assert.equal(parsed.status, 'passed')
 })
 
-test('T1-G12-04: rc.7 tarball passes verifyTarball and install-smoke probe confirms 1.0.0-rc.7 ready', async () => {
-  const tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz')
+test('T1-G12-04: rc.8 tarball passes verifyTarball and install-smoke probe confirms 1.0.0-rc.8 ready', async () => {
+  const tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz')
   const verified = await verifyTarball(tgz)
   assert.equal(verified.package, 'dsh-plugin-virtual-desktop')
-  assert.equal(verified.version, '1.0.0-rc.7')
+  assert.equal(verified.version, '1.0.0-rc.8')
 
   const smoke = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'artifacts', 'install-smoke', 'latest.json'))
   assert.equal(smoke.status, 'passed')
-  assert.equal(smoke.version, '1.0.0-rc.7')
-  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.7')
+  assert.equal(smoke.version, '1.0.0-rc.8')
+  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.8')
   assert.equal(smoke.probe?.diagnosticChannel, 'ready')
   const actualSha = createHash('sha256').update(await readFile(tgz)).digest('hex')
   assert.equal(smoke.sha256, actualSha)
 })
 
-test('T1-G12-05: 1.0.0-rc.6 archive & SHA256SUMS remain intact and rc.7 retains rc.6 in rollback/', async () => {
+test('T1-G12-05: 1.0.0-rc.6 and 1.0.0-rc.7 archives & SHA256SUMS remain intact and rc.8 retains rc.7 in rollback/', async () => {
   const rc6Dir = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.6')
   const rc6Tgz = join(rc6Dir, 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz')
-  const sums = await readFile(join(rc6Dir, 'SHA256SUMS'), 'utf8')
+  const rc6Sums = await readFile(join(rc6Dir, 'SHA256SUMS'), 'utf8')
   const rc6Hash = createHash('sha256').update(await readFile(rc6Tgz)).digest('hex')
-  assert.ok(sums.includes(`${rc6Hash}  dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz`))
+  assert.ok(rc6Sums.includes(`${rc6Hash}  dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz`))
 
-  const rollbackCopy = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz')
-  const rollbackHash = createHash('sha256').update(await readFile(rollbackCopy)).digest('hex')
-  assert.equal(rollbackHash, rc6Hash)
+  const rc7Dir = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7')
+  const rc7Tgz = join(rc7Dir, 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz')
+  const rc7Sums = await readFile(join(rc7Dir, 'SHA256SUMS'), 'utf8')
+  const rc7Hash = createHash('sha256').update(await readFile(rc7Tgz)).digest('hex')
+  assert.ok(rc7Sums.includes(`${rc7Hash}  dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz`))
+
+  const rc6InRc7 = join(rc7Dir, 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz')
+  assert.equal(createHash('sha256').update(await readFile(rc6InRc7)).digest('hex'), rc6Hash)
+
+  const rc7InRc8 = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz')
+  assert.equal(createHash('sha256').update(await readFile(rc7InRc8)).digest('hex'), rc7Hash)
 })

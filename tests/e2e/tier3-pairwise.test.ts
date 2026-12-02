@@ -459,8 +459,8 @@ test('T3-15: F4 + F11/F12 (full tool sequence responses validate against PUBLIC-
   assert.deepEqual(validateAgainstJsonSchema(reset.parsed, respDoc.definitions.ChildSessionReset, respDoc), [])
 })
 
-test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.7 build identity and idle reset)', async (t) => {
-  // @ts-ignore built bundle validated for rc.7
+test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.8 build identity and idle reset)', async (t) => {
+  // @ts-ignore built bundle validated for rc.8
   const plugin = await import('../../lib/index.js')
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
@@ -476,7 +476,7 @@ test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.7 build 
     signal: AbortSignal.timeout(10_000),
   })
   const diag = JSON.parse((diagRes[0].result.content as any[]).find(b => b.type === 'text')!.text!)
-  assert.equal(diag.plugin?.version, '1.0.0-rc.7')
+  assert.equal(diag.plugin?.version, '1.0.0-rc.8')
   assert.match(diag.plugin?.buildHash ?? '', /^[0-9a-f]{12}$/)
   assert.ok(Number.isFinite(Date.parse(diag.plugin?.builtAt)))
 

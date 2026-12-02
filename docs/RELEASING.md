@@ -1,6 +1,6 @@
 # Releasing
 
-Keep the package version, tarball filename and GitHub release tag aligned. For example, `1.0.0-rc.7` uses `dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz` and `v1.0.0-rc.7`. End users can install the verified GitHub Release tarball using [Installation](INSTALL.md).
+Keep the package version, tarball filename and GitHub release tag aligned. For example, `1.0.0-rc.8` uses `dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz` and `v1.0.0-rc.8`. End users can install the verified GitHub Release tarball using [Installation](INSTALL.md).
 
 1. In a GitHub repository, configure npm package ownership, the protected `npm-publication` environment and its `NPM_TOKEN` secret. Enable private vulnerability reporting and set a private maintainer contact. Do not commit credentials.
 2. Update package and lockfile versions together, `CHANGELOG.md`, `docs/PUBLIC-API.md`, acceptance reports and support matrices. RC tags use `v1.0.0-rc.N`; stable uses `v1.0.0` only after all gates pass.
