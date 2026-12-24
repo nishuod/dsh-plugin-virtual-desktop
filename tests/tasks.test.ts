@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { DesktopTasks } from '../src/desktop-tasks.ts'
-import type { TaskPlanner } from '../src/task-model.ts'
+import { Context } from '@deepseek-ai/cordis'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import { DshTaskPlanner, type TaskPlanner } from '../src/task-model.ts'
 import type { TaskLogEntry, TaskRequest, TaskSnapshot, ValueCheck } from '../src/task-contract.ts'
 import type { ContextMemory } from '../src/loop-contract.ts'
 import { operationSchema, type DesktopBackend, type DesktopFrame, type DesktopRuntimeState, type DesktopReceipt } from '../src/native-contract.ts'
@@ -88,18 +91,27 @@ async function until(task: DesktopTasks, predicate: (value: TaskSnapshot) => boo
 test('authorization lost while opening the task journal releases it before any capture', async t => {
   const fixture = harness(() => frameAction)
   t.after(() => fixture.task.close())
-  let closed = false
-  fixture.planner.journal = async () => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  await mountToolHost(ctx)
+  await ctx.plugin(SessionStore)
+  const planner = new DshTaskPlanner(ctx)
+  const persisted: unknown[] = []
+  ctx.on('session/flush', async session => {
+    persisted.push(...await session.readEvents())
+  })
+  fixture.planner.journal = async id => {
+    const journal = await planner.journal(id)
     await fixture.runtime.control('stop')
-    return {
-      append(entry) { fixture.events.push(entry) },
-      async close() { closed = true },
-    }
+    return journal
   }
   await assert.rejects(fixture.start(), /请重新选择并授权任务窗口/)
-  assert.ok(closed)
-  assert.deepEqual(fixture.events.map(entry => entry.kind), ['error'])
-  assert.equal(fixture.events[0].message, '启动检查未通过，任务未执行。')
+  assert.equal(ctx.sessions.list().length, 0)
+  assert.equal(persisted.length, 1)
+  assert.partialDeepStrictEqual(persisted[0], {
+    type: 'plugin:dsh-plugin-virtual-desktop/task',
+    data: { kind: 'error', message: '启动检查未通过，任务未执行。' },
+  })
   assert.equal(fixture.task.snapshot(), null)
   assert.deepEqual(fixture.calls, ['stop'])
 })
