@@ -8,7 +8,7 @@ Use Windows x64, Node `^24.22.1 || >=26.13.1` and .NET 8 Desktop Runtime x64, wi
 
 ## Existing Harness profile
 
-Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with Harness Desktop for its reserved `desktop` profile. The standalone npm CLI manages other profiles, for example `dsh plugin --profile web add <archive.tgz> --ignore-scripts` followed by `dsh web`. Keep the built-in Computer Use provider disabled while this plugin owns desktop execution. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
+Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with Harness Desktop for its reserved `desktop` profile. The standalone npm CLI (`@deepseek-ai/dsh`) requires Node.js `^24.22.3 || >=26.13.1`. With strict engine checks, npm rejects CLI installation on Node 24.22.1 and 24.22.2. Use the standalone CLI for other profiles, for example `dsh plugin --profile web add <archive.tgz> --ignore-scripts` followed by `dsh web`. Keep the built-in Computer Use provider disabled while this plugin owns desktop execution. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
 
 ```powershell
 dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz' --ignore-scripts

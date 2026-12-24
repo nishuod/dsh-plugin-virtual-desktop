@@ -10,7 +10,7 @@
 
 使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`、Node.js `^24.22.1 || >=26.13.1` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
 
-1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz` 与 `SHA256SUMS` 放在同一个目录。首次安装时，先打开 Harness 一次以初始化桌面 profile。通过应用菜单退出 Harness，在下载目录打开 PowerShell。操作 `desktop` 配置时必须使用 **Harness 桌面版自带的 CLI**。使用独立 npm CLI 时，请改用 `--profile web`，安装后运行 `dsh web`。
+1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz` 与 `SHA256SUMS` 放在同一个目录。首次安装时，先打开 Harness 一次以初始化桌面 profile。通过应用菜单退出 Harness，在下载目录打开 PowerShell。操作 `desktop` 配置时必须使用 **Harness 桌面版自带的 CLI**。独立 npm CLI 要求 Node.js `^24.22.3 || >=26.13.1`。使用该 CLI 时，请改用 `--profile web`，安装后运行 `dsh web`。
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz'

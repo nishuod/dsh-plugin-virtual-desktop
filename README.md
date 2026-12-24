@@ -10,7 +10,7 @@ Use the matching candidate tarball and SHA256SUMS, or [build from source](docs/R
 
 Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`, Node.js `^24.22.1 || >=26.13.1`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
 
-1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz` and `SHA256SUMS` in the same folder. On a fresh installation, open Harness once to initialize its desktop profile. Quit Harness from the application menu, then run PowerShell in the download folder. Use the **Desktop-supplied CLI** for the reserved `desktop` profile. With the standalone npm CLI, use `--profile web` and launch `dsh web`.
+1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz` and `SHA256SUMS` in the same folder. On a fresh installation, open Harness once to initialize its desktop profile. Quit Harness from the application menu, then run PowerShell in the download folder. Use the **Desktop-supplied CLI** for the reserved `desktop` profile. The standalone npm CLI requires Node.js `^24.22.3 || >=26.13.1`. For that CLI, use `--profile web` and launch `dsh web`.
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz'
