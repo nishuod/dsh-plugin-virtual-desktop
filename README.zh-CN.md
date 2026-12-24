@@ -4,13 +4,13 @@
 
 面向 **DeepSeek Harness** 的 Windows 桌面执行层，支持审计和更换模型。插件在 Windows 画中画（PiP）子会话中打开并核验应用窗口，提供截图和 UI Automation（UIA）信息，并为每次授权操作返回证据和失败原因。
 
-从 [GitHub Release v1.0.0-rc.8](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.8) 下载已编译的安装包和校验文件。[已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [子窗口架构设计](docs/CHILD-WINDOW-DESIGN.md)
+使用本次构建的安装包和配套校验文件，也可以[从源码构建](docs/RELEASING.md)。[已知限制与安全边界](docs/KNOWN-LIMITATIONS.md) · [子窗口架构设计](docs/CHILD-WINDOW-DESIGN.md)
 
 ## 安装与验证
 
-使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `^0.2.2-rc.5`、Node.js `>=24.9` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
+使用启用了 Windows 子会话的 Windows 11 Pro x64、DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`、Node.js `^24.22.3 || >=26.13.1` 和 .NET 8 Desktop Runtime x64。Windows 10 x64 是目标平台，实机验收仍待完成。参见[平台支持矩阵](docs/SUPPORTED-PLATFORMS.md)和[安装指南](docs/INSTALL.md)。
 
-1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz` 与 `SHA256SUMS` 放在同一个目录。首次安装时，先打开 Harness 一次以初始化桌面 profile。通过应用菜单退出 Harness，在下载目录打开 PowerShell。如果 PATH 中没有 `dsh`，请使用 Harness 自带的 CLI。
+1. 将 `dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz` 与 `SHA256SUMS` 放在同一个目录。首次安装时，先打开 Harness 一次以初始化桌面 profile。通过应用菜单退出 Harness，在下载目录打开 PowerShell。操作 `desktop` 配置时必须使用 **Harness 桌面版自带的 CLI**。使用独立 npm CLI 时，请改用 `--profile web`，安装后运行 `dsh web`。
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz'
@@ -24,11 +24,11 @@
    dsh plugin --profile desktop add $archive --ignore-scripts
    ```
 
-2. 重新打开 Harness，在「插件」中启用 `dsh-plugin-virtual-desktop`。点击右下角「打开画中画预览」，选择 Windows 子会话后端，按提示授权启动。
+2. 关闭内置 Computer Use，避免提供者冲突。重新打开 Harness，在「插件」中启用 `dsh-plugin-virtual-desktop`。点击右下角「打开画中画预览」，选择 Windows 子会话后端，按提示授权启动。
 
 3. 调用 `desktop_get_diagnostics`，查看 `plugin.version`、`plugin.buildHash` 和 `plugin.builtAt`。如果安装了 VMware Workstation，用 `{"appId":"vmware-workstation"}` 调用 `desktop_open_application`。打开其他允许的应用时，传入可执行文件的绝对 `path`。目标窗口就绪且已授权后，调用 `desktop_get_screenshot` 取得新帧。按[快速入门](docs/QUICKSTART.md)可以完成一次授权点击和结果验证。
 
-只要 profile 仍引用这个安装包，就将它保留在原安装路径。使用其他 profile 时替换命令中的 `desktop`。需要回退时，退出 Harness，核对自己保留的 rc.7 安装包与可信的校验值，然后在该安装包所在目录运行以下命令。
+只要 profile 仍引用这个安装包，就将它保留在原安装路径。使用其他 profile 时替换命令中的 `desktop`。需要回退时，请配套使用兼容旧插件的 Harness 版本。退出 Harness，核对自己保留的 rc.7 安装包与可信的校验值，然后在该安装包所在目录运行以下命令。
 
 ```powershell
 $rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz' -ErrorAction Stop).Path
@@ -63,7 +63,7 @@ Harness 决定将截图或 UIA 文本发给哪个模型。根据所配置的模�
 
 ## 构建与贡献
 
-在 Windows x64 上使用 Node.js `>=24.9` 与 .NET 8 SDK 构建。
+在 Windows x64 上使用 Node.js `^24.22.3 || >=26.13.1` 与 .NET 8 SDK 构建。
 
 ```powershell
 npm ci --ignore-scripts

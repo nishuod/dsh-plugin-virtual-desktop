@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { assertSupportedPlatform } from './platform.ts'
 import { privacyOptionsSchema, redactionModeSchema } from './privacy.ts'
 import { formatNativeError } from './redaction.ts'
 import {visualOptionsSchema} from './visual-targets.ts'
@@ -34,6 +35,7 @@ process.on('message',(raw:unknown)=>{
       let value: unknown
       if(request.method==='enable') {
         const limits = limitsSchema.parse(request.payload)
+        assertSupportedPlatform()
         const routing = limits.childWindowRouting ?? 'family'
         runtime ??= new NativeRuntime(limits, undefined, undefined,
           childSession ? new WindowsBackgroundScroller(undefined, routing) : undefined, childSession,
@@ -41,6 +43,8 @@ process.on('message',(raw:unknown)=>{
           undefined,
           childSession && process.platform === 'win32' ? new WindowsSessionClipboard() : undefined)
         value=await runtime.enable()
+      } else if (request.method === 'shutdown') {
+        value = runtime ? await runtime.pause(true) : null
       } else {
         if(!runtime) throw new Error(childSession ? '画中画执行器尚未授权' : '本机执行器尚未授权')
         switch(request.method) {
@@ -93,7 +97,6 @@ process.on('message',(raw:unknown)=>{
           case 'resume': value=await runtime.resume();break
           case 'stop': value=await runtime.pause(true);break
           case 'status': value=runtime.statusSnapshot();break
-          case 'shutdown': value=await runtime.pause(true);break
         }
       }
       process.send?.({version:1,id,ok:true,value},()=>{ if(request.method==='shutdown') void end() })

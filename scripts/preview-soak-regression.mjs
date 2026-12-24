@@ -8,16 +8,13 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from './tool-host.mjs'
 import { ChildSessionClient } from '../src/child-session-client.ts'
 import { VirtualDesktopController } from '../src/controller.ts'
 import { DesktopTasks } from '../src/desktop-tasks.ts'
 import { NativeSession } from '../src/native-session.ts'
 import { registerNativeTools } from '../src/native-tools.ts'
 import { closedPreview } from '../src/preview-status.ts'
-import { windowsPreview } from '../src/windows-preview.ts'
 
 /**
  * REQ-9: Preview drop & auto-restore soak regression.
@@ -41,11 +38,6 @@ export async function runDeterministicPreviewSoak(options = {}) {
   const origOpen = ChildSessionClient.prototype.open
   const origClose = ChildSessionClient.prototype.close
   const origCall = ChildSessionClient.prototype.call
-  const previewApi = windowsPreview()
-  const origStatus = previewApi?.status
-  const origInspectReason = previewApi?.inspectReason
-  const origSetVisible = previewApi?.setVisible
-
   const reasonDistribution = {}
   const recordReason = reason => {
     if (!reason) return
@@ -114,25 +106,23 @@ export async function runDeterministicPreviewSoak(options = {}) {
       return base()
     }
 
-    if (previewApi) {
-      previewApi.status = binding => {
+    const previewApi = {
+      status(binding) {
         if (!binding || !previewState.visible) {
           return closedPreview('desktop_open_preview', previewState.simulatedDropReason)
         }
         return { mounted: true, hwnd: binding.hwnd, rect: { x: 40, y: 40, width: 1024, height: 576 } }
-      }
-      previewApi.inspectReason = () => previewState.simulatedDropReason ?? 'hidden'
-      previewApi.setVisible = (_binding, visible) => {
+      },
+      inspectReason: () => previewState.simulatedDropReason ?? 'hidden',
+      setVisible(_binding, visible) {
         previewState.visible = visible
         if (visible) previewState.simulatedDropReason = undefined
-      }
+      },
     }
 
     const createHost = async () => {
       const ctx = new Context()
-      await ctx.plugin(SystemPrompt, {})
-      await ctx.plugin(ToolRuntime, {})
-      await ctx.plugin(NativeToolExecutor)
+      await mountToolHost(ctx)
       const agent = {
         session: { requestHeader: () => undefined },
         options: { provider: 'soak-qa', model: 'vision' },
@@ -160,7 +150,7 @@ export async function runDeterministicPreviewSoak(options = {}) {
       })
       const worker = { pid: process.pid, start: async () => {}, request: async () => ({ sequence: 1 }), close: async () => {} }
       const tasks = new DesktopTasks(native, { routes: async () => [], plan: async () => { throw new Error('unused') } })
-      const controller = new VirtualDesktopController(ctx, worker, native, tasks)
+      const controller = new VirtualDesktopController(ctx, worker, native, tasks, {}, () => previewApi)
       registerNativeTools(ctx, controller)
       const callTool = async (name, args = {}) => {
         const { results } = await ctx.tools.execute({
@@ -287,11 +277,6 @@ export async function runDeterministicPreviewSoak(options = {}) {
     ChildSessionClient.prototype.open = origOpen
     ChildSessionClient.prototype.close = origClose
     ChildSessionClient.prototype.call = origCall
-    if (previewApi) {
-      if (origStatus) previewApi.status = origStatus
-      if (origInspectReason) previewApi.inspectReason = origInspectReason
-      if (origSetVisible) previewApi.setVisible = origSetVisible
-    }
     await rm(historyDir, { recursive: true, force: true })
   }
 }

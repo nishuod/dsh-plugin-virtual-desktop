@@ -13,9 +13,8 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type { BackgroundInputPort } from '../../src/background-input.ts'
 import { WindowsBackgroundInput } from '../../src/background-input.ts'
@@ -91,6 +90,19 @@ export async function readJsonNoBom<T = unknown>(filePath: string): Promise<T> {
   const buf = await readFile(filePath)
   const text = assertUtf8NoBom(buf, filePath)
   return JSON.parse(text) as T
+}
+
+// The published rc.7 release has no rc.6 rollback. Local release archives
+// with history still require every retained tarball and checksum.
+export async function hasRc6Archive(): Promise<boolean> {
+  const releases = join(REPO_ROOT, 'artifacts', 'releases')
+  if (existsSync(join(releases, '1.0.0-rc.6'))) return true
+  const rc7 = join(releases, '1.0.0-rc.7')
+  const manifest = await readJsonNoBom<Record<string, unknown>>(join(rc7, 'release.json'))
+  assert.equal(manifest.version, '1.0.0-rc.7')
+  assert.equal(manifest.rollbackPackage, null)
+  assert.equal(manifest.rollbackStatus, 'first-registry-release-no-previous-package')
+  return false
 }
 
 export async function importWindowFamilyModule(): Promise<Record<string, any>> {
@@ -1117,9 +1129,7 @@ export async function createE2EHost(t: TestContext, options: E2EHostOptions = {}
     }
   })
 
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
 
   const sim = new WindowFamilySim(options)
   const requests: ApprovalRequest[] = []
@@ -1438,7 +1448,7 @@ export async function createE2EHost(t: TestContext, options: E2EHostOptions = {}
     async routes() { return [] },
     async check() {},
     async step() { throw new Error('planner unused') },
-    journal() { return { record() {}, async close() {} } as any },
+    async journal() { return { append() {}, async close() {} } },
   } as unknown as TaskPlanner
   const tasks = new DesktopTasks(nativeAdapter, planner)
 
@@ -1529,7 +1539,7 @@ export async function createE2EHost(t: TestContext, options: E2EHostOptions = {}
     attachmentsSaved,
     exportPaths,
     callTool,
-    getTools: () => ctx.tools.schemas().filter(s => s.name.startsWith('desktop_')),
+    getTools: () => ctx.tools.getAll().filter(s => s.name.startsWith('desktop_')),
     async openAndSelectMain() {
       const opened = await callTool('desktop_open_child_session', {})
       assert.equal(opened.isError, false, `open_child_session failed: ${opened.text}`)

@@ -8,9 +8,8 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { NativeRuntime, type DriverPort, type IdentityPort } from '../src/native-runtime.ts'
 import type { ClipboardPort } from '../src/child-clipboard.ts'
 import { createChildDispatcher } from '../src/child-session-bridge.ts'
@@ -264,9 +263,7 @@ test('REQ-6, REQ-7 & REQ-2 tool surface: deprecated aliases mark receipts, inclu
   }) {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
 
     const agent = {
       session: { requestHeader: () => undefined },
@@ -350,7 +347,7 @@ test('REQ-6, REQ-7 & REQ-2 tool surface: deprecated aliases mark receipts, inclu
 
   // REQ-6: Default includes deprecated aliases and returns deprecated=true, replacement='desktop_execute_action'
   const hostDefault = await buildToolHost({ allowLaunchArgs: false })
-  const defaultSchemas = hostDefault.ctx.tools.schemas().filter(s => s.name.startsWith('desktop_'))
+  const defaultSchemas = hostDefault.ctx.tools.getAll().filter(s => s.name.startsWith('desktop_'))
   const clickSchema = defaultSchemas.find(s => s.name === 'desktop_click')
   assert.ok(clickSchema?.description.includes('[DEPRECATED'))
   const depRes = await hostDefault.callTool('desktop_click', { frameId: hostDefault.frameId, epoch: 2, x: 10, y: 10 })
@@ -372,7 +369,7 @@ test('REQ-6, REQ-7 & REQ-2 tool surface: deprecated aliases mark receipts, inclu
 
   // REQ-6: includeDeprecatedTools=false drops the 5 deprecated aliases cleanly
   const hostTrimmed = await buildToolHost({ includeDeprecatedTools: false })
-  const trimmedNames = hostTrimmed.ctx.tools.schemas().map(s => s.name)
+  const trimmedNames = hostTrimmed.ctx.tools.getAll().map(s => s.name)
   assert.equal(trimmedNames.includes('desktop_click'), false)
   assert.equal(trimmedNames.includes('desktop_type_text'), false)
   assert.equal(trimmedNames.includes('desktop_press_key'), false)
@@ -443,7 +440,7 @@ test('REQ-8: symbolizeStack decodes Source Map v3 VLQ mappings back to original 
   assert.match(symbolized.text, /src\/native-runtime\.ts:10:4/)
 })
 
-test('REQ-9: preview soak regression passes 20 consecutive select_window + 3 reconnects with 100% recovery', { skip: process.platform !== 'win32' }, async () => {
+test('REQ-9: preview soak regression passes 20 consecutive select_window + 3 reconnects with 100% recovery', async () => {
   const report = await runDeterministicPreviewSoak({ selectCycles: 20, reconnectCycles: 3 })
   assert.equal(report.passed, true, JSON.stringify(report))
   assert.equal(report.selectWindowCycles, 20)

@@ -3,10 +3,8 @@ import { randomUUID, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import sharp from 'sharp'
 import { VirtualDesktopController } from '../src/controller.ts'
@@ -27,9 +25,7 @@ function frameFree(receipt) {
 export async function withTools(native, progress, use, failAttachments = false) {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
     const agent = {session:{requestHeader:()=>undefined},options:{provider:'fixture',model:'vision'}}
     let attachment
     ctx.provide('approval',{request:async()=> 'allowed-once'})

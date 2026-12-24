@@ -3,9 +3,8 @@ import {test} from 'node:test'
 import {randomUUID} from 'node:crypto'
 import sharp from 'sharp'
 import {Context} from '@deepseek-ai/cordis'
-import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {ToolRuntime,type ToolExecution} from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {ToolCallId} from '@deepseek-ai/dsh-llm'
 import {extractVisualTargets,visualDifference,screenshotSha256,visualOptionsSchema,type Rect} from '../src/visual-targets.ts'
 import {NativeRuntime,type DriverPort,type IdentityPort} from '../src/native-runtime.ts'
@@ -197,7 +196,7 @@ test('chat requires a vision route for explicit visual ids and projects only UIA
   const f=await runtimeFixture({shadow:true});t.after(()=>f.runtime.pause(true))
   const frame=await f.runtime.capture()
   const ctx=new Context();t.after(()=>ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt,{});await ctx.plugin(ToolRuntime,{});await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   ctx.provide('approval',{request:async()=> 'allowed-once'} as any)
   ctx.provide('llm',{resolveModelInfo:async()=>({inputModalities:['text']})} as any)
   ctx.provide('attachments',{saveImage:async()=>{throw Error('Text-only route must never admit images')}} as any)

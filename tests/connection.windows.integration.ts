@@ -12,9 +12,8 @@ import Gateway from '@deepseek-ai/dsh-api-gateway'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import { TypertRegistry, type TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
@@ -253,9 +252,7 @@ async function main() {
     evidence.parentSessionId = parentSessionId
     assert.equal(windows.child(), null, 'An unrelated child session is already present')
     assert.equal(await readFixture(), null, 'Choose a fresh fixture directory without prior state')
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
     await ctx.plugin(ComputerUseRegistry)
     await ctx.plugin(TypertRegistry)
     ctx.typert.register(contribution as TypertContribution)

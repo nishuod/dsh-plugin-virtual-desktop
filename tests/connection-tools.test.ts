@@ -4,9 +4,8 @@ import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import sharp from 'sharp'
 import type { VirtualDesktopController } from '../src/controller.ts'
@@ -51,9 +50,7 @@ interface Options {
 async function harness(t: TestContext, options: Options = {}) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   const target: DesktopWindow = {
     id: randomUUID(), app: 'fixture.exe', title: '含引号的窗口 "工作表"', pid: 1234,
     x: 0, y: 0, width: 10, height: 10,

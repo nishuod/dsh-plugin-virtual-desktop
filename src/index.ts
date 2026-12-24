@@ -6,7 +6,7 @@ import { pluginBuild } from './build-identity.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/brand'
+import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
 import type {} from '@deepseek-ai/dsh-computer-use'
 import { DiagnosticWorker } from './worker-client.ts'
 import { VirtualDesktopController } from './controller.ts'
@@ -89,7 +89,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }, { global: true })
   let ready: Promise<void> = Promise.resolve()
   const dispose = ctx.effect(function* () {
-    yield ctx.computerUse.register(ComputerUseProviderName('dsh-virtual-desktop-phase2'))
+    yield ctx.computerUse.register('dsh-virtual-desktop-phase2' as ComputerUseProviderName)
     yield async () => { lifetime.abort(); await ready.catch(() => {}); await service.close() }
     const child = ctx.plugin({ name: 'virtual-desktop-runtime', inject: ['tools'], apply: mount })
     yield child.dispose

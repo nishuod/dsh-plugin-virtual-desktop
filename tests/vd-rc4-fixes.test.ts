@@ -6,9 +6,8 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { NativeRuntime, type DriverPort, type IdentityPort } from '../src/native-runtime.ts'
 import { WindowsBackgroundInput, BackgroundInputRefused, type BackgroundInputPort } from '../src/background-input.ts'
 import { WindowsBackgroundScroller, type BackgroundScrollPort } from '../src/background-scroll.ts'
@@ -395,9 +394,7 @@ test('VD-08, VD-09, VD-14, VD-18, VD-21 & VD-23: preview drop telemetry, consist
   // Tool surface test for VD-08/VD-09/VD-14/VD-18/VD-23.
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   ctx.provide('approval', { config: { policy: 'never' }, overrideOf: () => undefined, request: async () => 'allowed-once' } as unknown as Context['approval'])
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) } as unknown as Context['sandboxPolicy'])
   ctx.provide('permissionPresets', { current: () => 'danger-full-access' } as unknown as Context['permissionPresets'])

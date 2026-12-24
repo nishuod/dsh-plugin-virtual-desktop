@@ -9,9 +9,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import * as builtPlugin from '../lib/index.js'
 import { Config, VirtualDesktopController } from '../src/index.ts'
 import * as contract from '../src/native-contract.ts'
@@ -35,13 +34,11 @@ function sortDeep(value: unknown): unknown {
 async function extractLiveToolSchemas(opts: Record<string, unknown> = {}) {
   const ctx = new Context()
   try {
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
     await ctx.plugin(ComputerUseRegistry)
     await ctx.plugin(builtPlugin, opts)
     return ctx.tools
-      .schemas()
+      .getAll()
       .filter(s => s.name.startsWith('desktop_'))
       .sort((a, b) => a.name.localeCompare(b.name))
   } finally {
@@ -261,9 +258,7 @@ test('F9 single execute() entry point and redactionMode downgrade across all 7 a
   const buildHost = async (redactionMode: RedactionMode, fullAccess: boolean, childSession = true) => {
     const ctx = new Context()
     t.after(() => ctx.fiber.dispose())
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
 
     const accessMode = fullAccess ? 'danger-full-access' : 'workspace-write'
     ctx.provide('approval', { config: { policy: fullAccess ? 'never' : 'on-request' }, overrideOf: () => undefined, request: async () => 'allowed-once' } as any)

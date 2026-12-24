@@ -2,10 +2,8 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {randomUUID} from 'node:crypto'
 import {Context} from '@deepseek-ai/cordis'
-import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {ToolRuntime} from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import {ToolCallId} from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import {VirtualDesktopController} from '../src/controller.ts'
 import {NativeSession} from '../src/native-session.ts'
 import {ChildSessionClient} from '../src/child-session-client.ts'
@@ -15,7 +13,7 @@ import {registerNativeTools} from '../src/native-tools.ts'
 const signal=()=>AbortSignal.timeout(5000)
 async function fixture(){
   const ctx=new Context()
-  await ctx.plugin(SystemPrompt,{});await ctx.plugin(ToolRuntime,{});await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   const native=new NativeSession({timeoutMs:5000,frameAgeMs:30000,maxDimension:1280,imageBytes:512000})
   const tasks:any={snapshot:()=>null,assertIdle(){},control:async()=>native.close().then(()=>native.status(signal())),close:async()=>{}}
   const controller=new VirtualDesktopController(ctx,new DiagnosticWorker(5000),native,tasks)
@@ -29,7 +27,7 @@ async function fixture(){
 
 test('reset is projected to real chat schemas with only optional operationId and idle invocation succeeds',async t=>{
   const f=await fixture();t.after(()=>f.ctx.fiber.dispose())
-  const schema=f.ctx.tools.schemas().find(tool=>tool.name==='desktop_reset_child_session')!
+  const schema=f.ctx.tools.getAll().find(tool=>tool.name==='desktop_reset_child_session')!
   assert.ok(schema)
   const parameters=schema.parameters as any
   assert.deepEqual(Object.keys(parameters.properties),['operationId'])

@@ -89,14 +89,12 @@ if(!process.argv.includes('--probe-worker')){
       report.auditedCardPixelDifferenceRatio=ratio
       assert.ok(ratio<.015,'Open Virtual Machine card no longer matches the audited image')
       const {Context}=await import('@deepseek-ai/cordis')
-      const {SystemPrompt}=await import('@deepseek-ai/dsh-system-prompt')
-      const {ToolRuntime}=await import('@deepseek-ai/dsh-tools')
-      const NativeToolExecutor=await import('@deepseek-ai/dsh-tool-executor-native')
+      const { mountToolHost } = await import('../scripts/tool-host.mjs')
       const {ToolCallId}=await import('@deepseek-ai/dsh-llm')
       const {AttachmentId}=await import('@deepseek-ai/dsh-attachment')
       const {registerNativeTools}=await import('../src/native-tools.ts')
       ctx=new Context()
-      await ctx.plugin(SystemPrompt,{});await ctx.plugin(ToolRuntime,{});await ctx.plugin(NativeToolExecutor)
+      await mountToolHost(ctx)
       let approvalRequests=0,receipt
       ctx.provide('approval',{request:async()=>{approvalRequests++;return 'allowed-once'}})
       ctx.provide('llm',{resolveModelInfo:async()=>({inputModalities:['image']})})

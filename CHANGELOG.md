@@ -1,5 +1,11 @@
 # 更新记录
 
+## 未发布 · DeepSeek Harness 兼容性更新
+
+- 升级至 Harness `^0.3.0-rc.4 || 0.4.0-alpha.1` 和 React 19，开发依赖锁定 Harness `0.3.0-rc.5`。桌面配置使用桌面版自带的 CLI。
+- 迁移原生工具注册、Computer Use 提供者类型和任务日志。异步创建会话后重新核验授权，结束时刷新并释放会话。
+- 非 Windows x64 环境中原生执行器明确拒绝启动，支持在初始化前关闭。诊断显示路径增加 Linux 和 macOS 用户目录脱敏。
+
 ## 1.0.0-rc.8 — 2026-12-02（未发布候选版）
 
 - **P0 · 子会话现代应用文字输入通道（Chromium/Edge/Electron/WinUI3 等非 Win32 `Edit`）**：

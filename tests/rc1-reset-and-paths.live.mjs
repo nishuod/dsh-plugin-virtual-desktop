@@ -6,10 +6,8 @@ import { isAbsolute, resolve } from 'node:path'
 import koffi from 'koffi'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import * as plugin from '../lib/index.js'
 import { decodeChildAssociation } from '../scripts/eval-contract.mjs'
@@ -50,16 +48,14 @@ async function verifyImage(receipt) {
 }
 let controller
 try {
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   // The test authorizes only its own fixture calls, with no session-wide permission.
   ctx.provide('approval', { request: async () => 'allowed-once' })
   ctx.provide('llm', { resolveModelInfo: async () => ({ inputModalities: ['image'] }) })
   await ctx.plugin(plugin, {})
   controller = ctx.virtualDesktop
-  const resetSchema = ctx.tools.schemas().find(tool => tool.name === 'desktop_reset_child_session')
+  const resetSchema = ctx.tools.getAll().find(tool => tool.name === 'desktop_reset_child_session')
   assert.ok(resetSchema)
   assert.deepEqual(Object.keys(resetSchema.parameters.properties), ['operationId'])
   assert.ok(!resetSchema.parameters.required?.length)

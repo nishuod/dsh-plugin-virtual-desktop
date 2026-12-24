@@ -74,7 +74,8 @@ export class VirtualDesktopController extends Service {
   private applicationAbort=new AbortController()
   constructor(ctx: Context, private readonly worker: DiagnosticWorker,
     private readonly native: NativeSession, private readonly tasks: DesktopTaskAccess,
-    vmOptions: VmAdapterOptions & { experimentalTasks?: boolean; allowLaunchArgs?: boolean; launchAllowedRoots?: string[]; redactionMode?: RedactionMode; childWindowRouting?: ChildWindowRouting; includeDeprecatedTools?: boolean } = {}) {
+    vmOptions: VmAdapterOptions & { experimentalTasks?: boolean; allowLaunchArgs?: boolean; launchAllowedRoots?: string[]; redactionMode?: RedactionMode; childWindowRouting?: ChildWindowRouting; includeDeprecatedTools?: boolean } = {},
+    private readonly previewWindows = windowsPreview) {
     super(ctx, 'virtualDesktop')
     this.applications = new ApplicationLifecycle(native)
     this.vmCommands = new VmCommandService(native, new VmAdapter(vmOptions))
@@ -169,7 +170,7 @@ export class VirtualDesktopController extends Service {
         const dropped = this.trackPreview(connectionId, false, 'no-binding')
         return closedPreview('desktop_get_diagnostics', 'no-binding', dropped)
       }
-      const previewApi = windowsPreview()
+      const previewApi = this.previewWindows()
       const status = previewApi?.status(target)
       if (status?.mounted) {
         this.trackPreview(connectionId, true)
@@ -195,7 +196,7 @@ export class VirtualDesktopController extends Service {
     if (!connectionId || !this.native.consumePendingPreviewAutoRestore(connectionId)) return
     try {
       const target = this.native.previewWindow(connectionId)
-      const windows = windowsPreview()
+      const windows = this.previewWindows()
       if (!target || !windows) {
         this.previewAutoRestore = { connectionId, restored: false, reason: 'panel-unavailable', hint: panelUnavailableHint }
         this.journal.record('preview-auto-restore-failed', { connectionId, reason: 'panel-unavailable' })
@@ -252,7 +253,7 @@ export class VirtualDesktopController extends Service {
     })
     const run = (async (): Promise<OpenPreviewResult> => {
       const target = this.native.previewWindow(parsedConnection)
-      const windows = windowsPreview()
+      const windows = this.previewWindows()
       if (!target || !windows) throw unavailable()
       try {
         windows.setVisible(target, true)
@@ -301,7 +302,7 @@ export class VirtualDesktopController extends Service {
       const parsedVisible = z.boolean().parse(visible)
       const target = this.native.previewWindow(parsedConnection)
       if (!target) throw new Error('当前画中画连接没有已核实的预览窗口')
-      const windows = windowsPreview()
+      const windows = this.previewWindows()
       if (!windows) throw new Error('当前平台不提供 Windows 画中画预览')
       if (!parsedVisible && this.previewTelemetry?.connectionId === parsedConnection) {
         this.previewTelemetry.expectedHidden = true

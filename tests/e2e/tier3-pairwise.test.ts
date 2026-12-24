@@ -4,9 +4,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../../scripts/tool-host.mjs'
 import { ActionEffect } from '@trycua/cua-driver'
 import { WindowsBackgroundInput } from '../../src/background-input.ts'
 import type { DesktopWindow } from '../../src/native-contract.ts'
@@ -464,9 +462,7 @@ test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.8 build 
   const plugin = await import('../../lib/index.js')
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   const ComputerUseRegistry = (await import('@deepseek-ai/dsh-computer-use')).default
   await ctx.plugin(ComputerUseRegistry)
   await ctx.plugin(plugin, { workerTimeoutMs: 5000 })

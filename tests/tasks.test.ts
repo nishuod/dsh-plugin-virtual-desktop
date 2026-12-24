@@ -63,7 +63,7 @@ function harness(decide: (context: ContextMemory) => unknown | Promise<unknown>,
     async routes() { return [] },
     async check() {},
     async decide(_id, _request, context) { calls.push('decide'); return await decide(context) },
-    journal() {
+    async journal() {
       return { append(entry) { events.push(entry) }, async close() {} }
     },
   }
@@ -84,6 +84,23 @@ async function until(task: DesktopTasks, predicate: (value: TaskSnapshot) => boo
   }
   assert.fail(JSON.stringify(task.snapshot()))
 }
+
+test('authorization lost while opening the task journal releases it before any capture', async t => {
+  const fixture = harness(() => frameAction)
+  t.after(() => fixture.task.close())
+  let closed = false
+  fixture.planner.journal = async () => {
+    await fixture.runtime.control('stop')
+    return {
+      append() { assert.fail('revoked task must not start') },
+      async close() { closed = true },
+    }
+  }
+  await assert.rejects(fixture.start(), /请重新选择并授权任务窗口/)
+  assert.ok(closed)
+  assert.equal(fixture.task.snapshot(), null)
+  assert.deepEqual(fixture.calls, ['stop'])
+})
 
 test('child-session approval shows its effective delivery and expires on disconnect', async t => {
   const fixture = harness(() => frameAction, 'windows-child-session')

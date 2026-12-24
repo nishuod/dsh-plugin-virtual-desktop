@@ -65,10 +65,8 @@ function verifyImageGeometry(frame, outer) {
 async function probe(snapshot) {
   const { default: koffi } = await import('koffi')
   const { Context } = await import('@deepseek-ai/cordis')
-  const { SystemPrompt } = await import('@deepseek-ai/dsh-system-prompt')
-  const { ToolRuntime } = await import('@deepseek-ai/dsh-tools')
+  const { mountToolHost } = await import('../scripts/tool-host.mjs')
   const { ToolCallId } = await import('@deepseek-ai/dsh-llm')
-  const NativeToolExecutor = await import('@deepseek-ai/dsh-tool-executor-native')
   const { default: ComputerUseRegistry } = await import('@deepseek-ai/dsh-computer-use')
   const { decodeChildAssociation } = await import('../scripts/eval-contract.mjs')
   const library = join(snapshot, 'lib')
@@ -108,9 +106,7 @@ async function probe(snapshot) {
     for (const name of ['index.js', 'child-session-bridge.js', 'native-worker.js', 'child-session-host/ChildSessionHost.exe', 'child-session-host/ChildSessionHost.dll']) {
       report.snapshot[name] = createHash('sha256').update(await readFile(join(library, name))).digest('hex')
     }
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime, {})
-    await ctx.plugin(NativeToolExecutor)
+    await mountToolHost(ctx)
     await ctx.plugin(ComputerUseRegistry)
     // Single approval for each explicitly opted-in fixture call. No model traffic.
     ctx.provide('approval', { request: async () => { approvalRequests++; return 'allowed-once' } })

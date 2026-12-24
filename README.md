@@ -4,13 +4,13 @@ English · [简体中文](README.zh-CN.md)
 
 An auditable, model-independent Windows desktop execution layer for **DeepSeek Harness**. It opens a verified application in a Windows picture-in-picture (PiP) child session, shows the window through screenshots and UI Automation (UIA), and returns evidence and failure reasons for each authorized action.
 
-Download the compiled package and checksum from [GitHub Release v1.0.0-rc.8](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.8). [Known limitations](docs/KNOWN-LIMITATIONS.md) · [Child-window design](docs/CHILD-WINDOW-DESIGN.md)
+Use the matching candidate tarball and SHA256SUMS, or [build from source](docs/RELEASING.md). [Known limitations](docs/KNOWN-LIMITATIONS.md) · [Child-window design](docs/CHILD-WINDOW-DESIGN.md)
 
 ## Install and verify
 
-Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0.2.2-rc.5`, Node.js `>=24.9`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
+Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`, Node.js `^24.22.3 || >=26.13.1`, and the .NET 8 Desktop Runtime x64. Windows 10 x64 remains a target with live acceptance pending. See the [platform matrix](docs/SUPPORTED-PLATFORMS.md) and [installation guide](docs/INSTALL.md).
 
-1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz` and `SHA256SUMS` in the same folder. On a fresh installation, open Harness once to initialize its desktop profile. Quit Harness from the application menu, then run PowerShell in the download folder. Use the CLI shipped with Harness if `dsh` is absent from your PATH.
+1. Place `dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz` and `SHA256SUMS` in the same folder. On a fresh installation, open Harness once to initialize its desktop profile. Quit Harness from the application menu, then run PowerShell in the download folder. Use the **Desktop-supplied CLI** for the reserved `desktop` profile. With the standalone npm CLI, use `--profile web` and launch `dsh web`.
 
    ```powershell
    $name = 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz'
@@ -24,11 +24,11 @@ Use Windows 11 Pro x64 with Windows Child Sessions enabled, DeepSeek Harness `^0
    dsh plugin --profile desktop add $archive --ignore-scripts
    ```
 
-2. Reopen Harness. In **Plugins**, enable `dsh-plugin-virtual-desktop`. Click **打开画中画预览** (Open PiP preview), select the Windows child session backend, and approve startup when prompted.
+2. Keep the built-in Computer Use provider off to avoid a provider conflict. Reopen Harness. In **Plugins**, enable `dsh-plugin-virtual-desktop`. Click **打开画中画预览** (Open PiP preview), select the Windows child session backend, and approve startup when prompted.
 
 3. Call `desktop_get_diagnostics` and check `plugin.version`, `plugin.buildHash`, and `plugin.builtAt`. Then call `desktop_open_application` with `{"appId":"vmware-workstation"}` if VMware Workstation is installed, or pass the absolute `path` to an allowed application. After the window is ready and authorized, call `desktop_get_screenshot` for a fresh frame. See the [quickstart](docs/QUICKSTART.md) for one authorized click and its evidence.
 
-Keep the tarball at the installed path while your profile uses it. Replace `desktop` in the CLI command if you use another profile. For rollback, quit Harness, verify your retained rc.7 tarball against its trusted checksum, and run the following from the folder containing it.
+Keep the tarball at the installed path while your profile uses it. Replace `desktop` in the CLI command if you use another profile. To roll back to a matching older Harness and plugin pair, quit Harness, verify your retained rc.7 tarball against its trusted checksum, and run the following from the folder containing it.
 
 ```powershell
 $rollback = (Resolve-Path -LiteralPath 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz' -ErrorAction Stop).Path
@@ -63,7 +63,7 @@ Harness controls which model receives screenshot pixels or UIA text. This data c
 
 ## Build and contribute
 
-Build from source on Windows x64 with Node.js `>=24.9` and the .NET 8 SDK.
+Build from source on Windows x64 with Node.js `^24.22.3 || >=26.13.1` and the .NET 8 SDK.
 
 ```powershell
 npm ci --ignore-scripts

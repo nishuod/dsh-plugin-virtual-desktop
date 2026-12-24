@@ -1,7 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { attachmentFailure } from './frame-attachment.ts'
 import { BlockAssembler } from '@deepseek-ai/dsh-llm'
-import { appendPluginRecord, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-data'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-attachment'
 import { z } from 'zod'
 import { decisionSchema, InvalidDecision, type ContextMemory } from './loop-contract.ts'
@@ -19,7 +21,7 @@ export interface TaskPlanner {
   routes(signal: AbortSignal): Promise<TaskRoute[]>
   check(route: Route, signal: AbortSignal): Promise<void>
   decide(id: string, request: TaskRequest, context: ContextMemory, frame: DesktopFrame, signal: AbortSignal, backend?: DesktopBackend): Promise<unknown>
-  journal(id: string): TaskJournal
+  journal(id: string): Promise<TaskJournal>
 }
 
 declare module '@deepseek-ai/dsh-session' {
@@ -61,34 +63,42 @@ export class DshTaskPlanner implements TaskPlanner {
 
   async check(route: Route, signal: AbortSignal): Promise<void> {
     const llm = this.ctx.get('llm')
-    if (!llm || !this.ctx.get('attachments') || !this.ctx.get('sessions')) {
+    if (!llm || !this.ctx.get('attachments') || !this.ctx.get('sessions') || !this.ctx.get('sessionData')) {
       throw new Error('此 DSH 配置需要加载模型、附件和会话服务')
     }
     const model = await cancelable(llm.resolveModelInfo(route.provider, route.model, signal), signal)
     if (!model.inputModalities?.includes('image')) throw new Error('请选择声明支持图像输入的 DSH 模型')
   }
 
-  journal(id: string): TaskJournal {
+  async journal(id: string): Promise<TaskJournal> {
     const sessions = this.ctx.get('sessions')
-    if (!sessions) throw new Error('DSH 会话服务不可用')
-    const session = sessions.prepare(SessionId(id), { meta: { cwd: process.cwd() } })
-    const detach = sessions.enter(session)
-    try {
-      sessions.announce(session)
-    } catch (error) {
-      detach()
-      throw error
+    const sessionData = this.ctx.get('sessionData')
+    if (!sessions || !sessionData) throw new Error('DSH 会话服务不可用')
+    const data = await sessionData.create(SessionId(id), { cwd: process.cwd() })
+    let detach: (() => void) | undefined
+    async function release() {
+      try { detach?.() } finally { await data.close() }
     }
-    return {
-      append: entry => { appendPluginRecord(session, 'plugin:dsh-plugin-virtual-desktop/task', entry) },
-      close: async () => {
-        try {
-          const persisted = await cancelable(sessions.flush(session), AbortSignal.timeout(3000))
-          if (!persisted) throw new Error('DSH 会话存储未确认写入')
-        } finally {
-          detach()
-        }
-      },
+    try {
+      const session = sessions.prepare(data, { mode: 'create' })
+      // Only flush the initial data before publication. Live writes use the store.
+      await data.flush()
+      detach = sessions.enter(session)
+      sessions.announce(session)
+      return {
+        append: entry => { appendPluginRecord(session, 'plugin:dsh-plugin-virtual-desktop/task', entry) },
+        close: async () => {
+          try {
+            const persisted = await cancelable(sessions.flush(session), AbortSignal.timeout(3000))
+            if (!persisted) throw new Error('DSH 会话存储未确认写入')
+          } finally {
+            await release()
+          }
+        },
+      }
+    } catch (error) {
+      await release()
+      throw error
     }
   }
 

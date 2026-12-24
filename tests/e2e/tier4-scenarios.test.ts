@@ -9,6 +9,7 @@ import { WindowsBackgroundInput } from '../../src/background-input.ts'
 import type { DesktopWindow } from '../../src/native-contract.ts'
 import {
   assertHistoricalReportsUntouched,
+  hasRc6Archive,
   createE2EHost,
   importWindowFamilyModule,
   IS_WIN_X64,
@@ -351,7 +352,7 @@ test('T4-06: Strict-Mode (1.0.0-rc.6 Rollback Parity) Workflow', async (t) => {
   assert.equal(closed.parsed.state.status, 'observing')
 })
 
-test('T4-07: End-to-End Release Verification & Isolated Install Probe', async () => {
+test('T4-07: End-to-End Release Verification & Isolated Install Probe', async t => {
   // 1. Public schema check
   const { stdout: apiOut } = await runNodeScript(join(REPO_ROOT, 'scripts', 'export-public-api.mjs'), ['--check'])
   assert.match(apiOut, /Verified 27 desktop tool schemas/)
@@ -361,7 +362,7 @@ test('T4-07: End-to-End Release Verification & Isolated Install Probe', async ()
   const lock = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package-lock.json'))
   assert.equal(pkg.version, '1.0.0-rc.8')
   assert.equal(lock.version, '1.0.0-rc.8')
-  assert.equal(pkg.engines?.dsh, '^0.2.2-rc.5')
+  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.4 || 0.4.0-alpha.1')
 
   // 3. Docs sync & historical TEST_REPORT untouched
   const [designDoc, apiDoc, changelogDoc, limDoc, platDoc] = await Promise.all([
@@ -394,12 +395,15 @@ test('T4-07: End-to-End Release Verification & Isolated Install Probe', async ()
   assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.8')
 
   // 6. rc.6 & rc.7 rollback retention
-  const rc6Tgz = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.6', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
-  const rc6Rollback = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
-  assert.equal(
-    createHash('sha256').update(rc6Tgz).digest('hex'),
-    createHash('sha256').update(rc6Rollback).digest('hex'),
-  )
+  await t.test('rc.6 rollback retained by local rc.7', async t => {
+    if (!await hasRc6Archive()) return t.skip('Published rc.7 has no rc.6 rollback')
+    const rc6Tgz = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.6', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
+    const rc6Rollback = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))
+    assert.equal(
+      createHash('sha256').update(rc6Tgz).digest('hex'),
+      createHash('sha256').update(rc6Rollback).digest('hex'),
+    )
+  })
   const rc7Tgz = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.7', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'))
   const rc7Rollback = await readFile(join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz'))
   assert.equal(

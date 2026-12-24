@@ -41,16 +41,16 @@ test('evaluation catalog rejects missing assertions and duplicate cases', () => 
   assert.throws(() => validateScenarios(noEvidence))
 })
 
-test('package manifest declares dsh 0.2.2-rc.5+ compatibility without pinning dsh runtime packages in dependencies', () => {
+test('package manifest declares supported Harness versions without pinning dsh runtime packages in dependencies', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const require = createRequire(import.meta.url)
   const semver = require('semver') as { satisfies: (v: string, r: string, opts?: { includePrerelease?: boolean }) => boolean }
   const range: string = manifest.engines?.dsh
   assert.equal(typeof range, 'string')
-  for (const supported of ['0.2.2-rc.5', '0.2.2-rc.6', '0.2.2', '0.2.3-rc.1', '0.2.3']) {
+  for (const supported of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.4.0-alpha.1']) {
     assert.equal(semver.satisfies(supported, range, { includePrerelease: true }), true, `expected ${range} to accept ${supported}`)
   }
-  for (const unsupported of ['0.2.2-rc.1', '0.3.0-rc.1', '0.3.0']) {
+  for (const unsupported of ['0.2.2-rc.5', '0.3.0-rc.3', '0.4.0-alpha.2', '0.4.0']) {
     assert.equal(semver.satisfies(unsupported, range, { includePrerelease: true }), false, `expected ${range} to reject ${unsupported}`)
   }
   const deps = Object.keys(manifest.dependencies ?? {})
@@ -58,6 +58,6 @@ test('package manifest declares dsh 0.2.2-rc.5+ compatibility without pinning ds
   assert.ok(typeof manifest.peerDependencies?.['@deepseek-ai/dsh-computer-use'] === 'string')
   for (const [name, peerRange] of Object.entries<string>(manifest.peerDependencies ?? {})) {
     if (name !== '@deepseek-ai/dsh' && !name.startsWith('@deepseek-ai/dsh-')) continue
-    assert.equal(semver.satisfies('0.2.2-rc.5', peerRange, { includePrerelease: true }), true, `peer ${name}@${peerRange}`)
+    assert.equal(peerRange, range, `peer ${name}@${peerRange}`)
   }
 })

@@ -1,14 +1,14 @@
 # Installation
 
-Version `1.0.0-rc.8` targets DeepSeek Harness `^0.2.2-rc.5`. Download the compiled tarball and `SHA256SUMS` from [GitHub Release v1.0.0-rc.8](https://github.com/nishuod/dsh-plugin-virtual-desktop/releases/tag/v1.0.0-rc.8).
+Version `1.0.0-rc.8` targets DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`. Use the tarball and SHA256SUMS from the same build. See [release preparation](RELEASING.md).
 
 ## Prerequisites
 
-Use Windows x64, Node >=24.9 and .NET 8 Desktop Runtime x64, with Windows Child Sessions enabled under the machine's policy. Consult [SUPPORTED-PLATFORMS](SUPPORTED-PLATFORMS.md); Windows 10 clean-machine verification remains pending. Production dependencies include CUA Driver, Koffi and Sharp native binaries. Building the plugin also requires .NET 8 SDK; end users install the compiled package.
+Use Windows x64, Node `^24.22.3 || >=26.13.1` and .NET 8 Desktop Runtime x64, with Windows Child Sessions enabled under the machine's policy. Consult [SUPPORTED-PLATFORMS](SUPPORTED-PLATFORMS.md); Windows 10 clean-machine verification remains pending. Production dependencies include CUA Driver, Koffi and Sharp native binaries. Building the plugin also requires .NET 8 SDK; end users install the compiled package.
 
 ## Existing Harness profile
 
-Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with your installation or use `dsh` from PATH. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
+Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with Harness Desktop for its reserved `desktop` profile. The standalone npm CLI manages other profiles, for example `dsh plugin --profile web add <archive.tgz> --ignore-scripts` followed by `dsh web`. Keep the built-in Computer Use provider disabled while this plugin owns desktop execution. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
 
 ```powershell
 dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz' --ignore-scripts

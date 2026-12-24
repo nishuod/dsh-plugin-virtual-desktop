@@ -1334,8 +1334,14 @@ test('Config schema, VirtualDesktopController, and native-worker limitsSchema va
   assert.equal(badEnable.ok, false)
 
   const okEnable = await callWorker('enable', { frameAgeMs: 60000, maxDimension: 1280, imageBytes: 512000, childWindowRouting: 'strict' })
-  assert.equal(okEnable.ok, true)
-  await callWorker('shutdown', null)
+  if (process.platform === 'win32' && process.arch === 'x64') {
+    assert.equal(okEnable.ok, true)
+  } else {
+    assert.equal(okEnable.ok, false)
+    assert.match(okEnable.error, /requires Windows 10\/11 x64/)
+    assert.doesNotMatch(badEnable.error, /requires Windows/)
+  }
+  assert.equal((await callWorker('shutdown', null)).ok, true)
 })
 
 // ============================================================================

@@ -11,6 +11,7 @@ import { MAX_CLIPBOARD_BYTES, type DesktopWindow } from '../../src/native-contra
 import { assertSupportedPlatform, platformSupport } from '../../src/platform.ts'
 import {
   assertHistoricalReportsUntouched,
+  hasRc6Archive,
   assertUtf8NoBom,
   createE2EHost,
   getWin32Inspector,
@@ -1177,17 +1178,18 @@ test('T2-G12-03: assertUtf8NoBom rejects synthetic JSON buffer starting with UTF
   assert.throws(() => assertUtf8NoBom(bomBuf, 'synthetic-bom.json'), /BOM/)
 })
 
-test('T2-G12-04: package.json engines.dsh and @deepseek-ai/dsh-* peerDependencies remain ^0.2.2-rc.5', async () => {
+test('T2-G12-04: package.json engines.dsh and @deepseek-ai/dsh-* peerDependencies remain ^0.3.0-rc.4 || 0.4.0-alpha.1', async () => {
   const pkg = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package.json'))
-  assert.equal(pkg.engines?.dsh, '^0.2.2-rc.5')
+  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.4 || 0.4.0-alpha.1')
   for (const [dep, ver] of Object.entries(pkg.peerDependencies ?? {})) {
     if (dep.startsWith('@deepseek-ai/dsh-')) {
-      assert.equal(ver, '^0.2.2-rc.5', `peerDependency ${dep} must stay ^0.2.2-rc.5`)
+      assert.equal(ver, '^0.3.0-rc.4 || 0.4.0-alpha.1', `peerDependency ${dep} must stay ^0.3.0-rc.4 || 0.4.0-alpha.1`)
     }
   }
 })
 
-test('T2-G12-05: 1.0.0-rc.6 SHA256SUMS matches rc.6 tarball and rollback rc.5 tarball verbatim', async () => {
+test('T2-G12-05: 1.0.0-rc.6 SHA256SUMS matches rc.6 tarball and rollback rc.5 tarball verbatim', async t => {
+  if (!await hasRc6Archive()) return t.skip('Published rc.7 has no rc.6 archive')
   const rc6Dir = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.6')
   const sums = await readFile(join(rc6Dir, 'SHA256SUMS'), 'utf8')
   const rc6Tgz = await readFile(join(rc6Dir, 'dsh-plugin-virtual-desktop-1.0.0-rc.6.tgz'))

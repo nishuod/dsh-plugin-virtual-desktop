@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtemp,readFile,writeFile,mkdir,realpath} from 'node:fs/promises'
+import {copyFile,mkdtemp,readFile,writeFile,mkdir,realpath} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createHash} from 'node:crypto'
@@ -18,7 +18,13 @@ const output=resolve('artifacts/install-smoke');await mkdir(output,{recursive:tr
 const report={timestamp:new Date().toISOString(),kind:'isolated-local-tarball-install',version:verified.version,
   sha256:createHash('sha256').update(await readFile(tarball)).digest('hex'),directory,status:'failed',cleanMachine:false,registryPackage:false}
 await writeFile(join(directory,'package.json'),JSON.stringify({name:'dsh-release-install-smoke',private:true,type:'module'}))
-const hostPackages=['@deepseek-ai/dsh-system-prompt','@deepseek-ai/dsh-tool-executor-native']
+const hostPackages = [
+  ...Object.keys(manifest.peerDependencies),
+  '@deepseek-ai/dsh-session-data',
+  '@deepseek-ai/dsh-session-projection',
+  '@deepseek-ai/dsh-system-prompt',
+  '@deepseek-ai/dsh-tool-registry-native',
+]
 try{
   const log=execFileSync(process.execPath,[process.env.npm_execpath,'install','--ignore-scripts','--no-audit','--no-fund',
     '--registry=https://registry.npmjs.org/',tarball,...hostPackages.map(name=>`${name}@${manifest.devDependencies[name]}`)],
@@ -30,9 +36,7 @@ import {realpath,readFile,access} from 'node:fs/promises'
 import {dirname,join,relative,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {Context} from '@deepseek-ai/cordis'
-import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {ToolRuntime} from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountToolHost } from './tool-host.mjs'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import * as plugin from 'dsh-plugin-virtual-desktop'
 const root=await realpath(process.cwd()),entry=await realpath(fileURLToPath(import.meta.resolve('dsh-plugin-virtual-desktop')))
@@ -47,9 +51,7 @@ if(process.platform==='win32')assert.equal(koffi.load('kernel32.dll').func('uint
 await import('@trycua/cua-driver')
 const ctx=new Context()
 try{
-  await ctx.plugin(SystemPrompt,{})
-  await ctx.plugin(ToolRuntime,{})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   await ctx.plugin(plugin,{})
   const {results}=await ctx.tools.execute({calls:[{type:'tool-call',id:'install-diagnostics',name:'desktop_get_diagnostics',arguments:'{}'}],signal:AbortSignal.timeout(10000)})
@@ -60,7 +62,7 @@ try{
   assert.equal(build?.version,pkg.version)
   assert.match(build.buildHash,/^[0-9a-f]{12}$/)
   assert.ok(Number.isFinite(Date.parse(build.builtAt)))
-  const tools=ctx.tools.schemas().filter(tool=>tool.name.startsWith('desktop_'))
+  const tools=ctx.tools.getAll().filter(tool=>tool.name.startsWith('desktop_'))
   assert.equal(tools.length,27)
   const resetTool=tools.find(tool=>tool.name==='desktop_reset_child_session')
   assert.deepEqual(Object.keys(resetTool.parameters.properties),['operationId'])
@@ -71,6 +73,7 @@ try{
   console.log(JSON.stringify({version:pkg.version,plugin:build,diagnosticChannel:'ready',desktop:'disabled',activeBackend:null,tools:tools.length,nativeDependenciesLoaded:true,idleReset:reset.state}))
 }finally{await ctx.fiber.dispose()}
 `
+  await copyFile(new URL('./tool-host.mjs', import.meta.url), join(directory, 'tool-host.mjs'))
   await writeFile(join(directory,'probe.mjs'),probe)
   const result=execFileSync(process.execPath,['probe.mjs'],{cwd:directory,encoding:'utf8',windowsHide:true,timeout:30000,env:{...process.env,NODE_PATH:''}})
   report.probe=JSON.parse(result.trim().split(/\r?\n/).at(-1));assert.equal(report.probe.version,verified.version)
