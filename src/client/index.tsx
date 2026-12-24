@@ -82,7 +82,8 @@ export async function apply(ctx: Context): Promise<void> {
     inner.slots.inject('main', () => inner.slots.register({ name: 'main', key: PANEL }, Panel))
     inner.slots.inject('shell.overlay', () => inner.slots.register({ name: 'shell.overlay', id: 'virtual-desktop-launcher' }, OverlayDock))
 
-    // Register into Harness shortcuts / command palette when available; fall back to keydown otherwise.
+    // Harness validates all profiles at registration. Web disallows Alt+Shift+letter,
+    // so only Desktop gets default bindings. Web users can open the dock directly.
     inner.effect(() => {
       const shortcuts = (inner as unknown as { get?: (key: string) => unknown }).get?.('shortcuts') as RuntimeShortcutsService | undefined
       if (shortcuts && typeof shortcuts.register === 'function') {
@@ -94,8 +95,6 @@ export async function apply(ctx: Context): Promise<void> {
             'desktop:windows': { code: 'KeyV', modifiers: ['alt', 'shift'] },
             'desktop:macos': { code: 'KeyV', modifiers: ['alt', 'shift'] },
             'desktop:linux': { code: 'KeyV', modifiers: ['alt', 'shift'] },
-            'web:windows': { code: 'KeyV', modifiers: ['alt', 'shift'] },
-            'web:macos': { code: 'KeyV', modifiers: ['alt', 'shift'] },
           },
           regions: ['page', 'editable'],
           modals: [],
@@ -109,8 +108,6 @@ export async function apply(ctx: Context): Promise<void> {
             'desktop:windows': { code: 'KeyP', modifiers: ['alt', 'shift'] },
             'desktop:macos': { code: 'KeyP', modifiers: ['alt', 'shift'] },
             'desktop:linux': { code: 'KeyP', modifiers: ['alt', 'shift'] },
-            'web:windows': { code: 'KeyP', modifiers: ['alt', 'shift'] },
-            'web:macos': { code: 'KeyP', modifiers: ['alt', 'shift'] },
           },
           regions: ['page', 'editable'],
           modals: [],
@@ -227,7 +224,7 @@ export async function apply(ctx: Context): Promise<void> {
             <button
               type="button"
               disabled={toggling}
-              title="快捷键 Alt+Shift+P 切换画中画预览窗口"
+              title="桌面版快捷键 Alt+Shift+P 切换画中画预览窗口"
               style={{
                 ...button,
                 padding: '8px 12px',
@@ -244,7 +241,7 @@ export async function apply(ctx: Context): Promise<void> {
           )}
           <button
             type="button"
-            title="打开画中画预览与虚拟桌面控制面板（快捷键 Alt+Shift+V，命令面板可搜「画中画」）"
+            title="打开画中画预览与虚拟桌面控制面板（桌面版快捷键 Alt+Shift+V，命令面板可搜「画中画」）"
             style={{
               ...button,
               display: 'inline-flex',
@@ -310,7 +307,7 @@ export async function apply(ctx: Context): Promise<void> {
         } finally { setBusy(false) }
       }
       return <section aria-label="画中画预览与桌面工具" style={surface}>
-        <div style={{ color: '#acb8ef', fontSize: 12, letterSpacing: 2 }}>WINDOWS · 虚拟桌面工具 · 快捷键 Alt+Shift+V / Alt+Shift+P</div>
+        <div style={{ color: '#acb8ef', fontSize: 12, letterSpacing: 2 }}>WINDOWS · 虚拟桌面工具 · 桌面版快捷键 Alt+Shift+V / Alt+Shift+P</div>
         <h1 style={{ fontSize: 28, marginBottom: 8 }}>画中画预览与桌面工具</h1>
         <p style={{ color: '#aeb9d5', marginTop: 0 }}>选择 Windows 子会话并打开独立的画中画预览窗口；预览只影响显示，不影响任务或授权边界。</p>
         <NativePanel ctx={inner}/>

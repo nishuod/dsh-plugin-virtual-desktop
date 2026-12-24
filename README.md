@@ -42,10 +42,10 @@ The list should show `dsh-plugin-virtual-desktop@1.0.0-rc.7`. Reopen Harness and
 
 Start a Windows child session and open the application you want to see. If you already have a ready application receipt, use that connection.
 
-1. In Harness, click the persistent **打开画中画预览** (Open PiP preview) button in the lower right (showing `未连接 / 已连接·预览关闭 / 已连接·预览中`), or press **`Alt+Shift+V`** (search 「画中画」 in shortcuts). If the button is hidden behind another panel, collapse that panel first.
+1. In Harness, click the persistent **打开画中画预览** (Open PiP preview) button in the lower right (showing `未连接 / 已连接·预览关闭 / 已连接·预览中`), or on Harness Desktop press **`Alt+Shift+V`** (search 「画中画」 in shortcuts). If the button is hidden behind another panel, collapse that panel first.
 2. Once connected, open the local read-only preview window by either:
    - Approving the model's `desktop_open_preview({})` tool request in chat;
-   - Clicking **显示预览窗口** in the lower-right dock or pressing **`Alt+Shift+P`**;
+   - Clicking **显示预览窗口** in the lower-right dock or pressing **`Alt+Shift+P`** on Harness Desktop;
    - Clicking **打开画中画预览** inside the panel (the top summary card shows `connectionId`, `childSessionId`, `state`, bound window title/PID, `pipDisplay`, and `preview.mounted`).
 3. If the application is not yet bound, select **目标窗口** and click **授权并绑定所选窗口**.
 
