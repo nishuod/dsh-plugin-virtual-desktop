@@ -92,12 +92,14 @@ test('authorization lost while opening the task journal releases it before any c
   fixture.planner.journal = async () => {
     await fixture.runtime.control('stop')
     return {
-      append() { assert.fail('revoked task must not start') },
+      append(entry) { fixture.events.push(entry) },
       async close() { closed = true },
     }
   }
   await assert.rejects(fixture.start(), /请重新选择并授权任务窗口/)
   assert.ok(closed)
+  assert.deepEqual(fixture.events.map(entry => entry.kind), ['error'])
+  assert.equal(fixture.events[0].message, '启动检查未通过，任务未执行。')
   assert.equal(fixture.task.snapshot(), null)
   assert.deepEqual(fixture.calls, ['stop'])
 })

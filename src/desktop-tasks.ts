@@ -96,6 +96,13 @@ export class DesktopTasks {
       }
       this.note(task, 'start', `任务已绑定 ${runtime.window.title}，最多 ${request.maxSteps} 步，时限 ${request.timeoutSeconds} 秒。`)
     } catch (error) {
+      // Harness has already created persistent storage. Record the rejection
+      // without saving the request, window title or raw backend error.
+      try {
+        this.note(task, 'error', '启动检查未通过，任务未执行。')
+      } catch {
+        // Preserve the original startup error even if the journal is unavailable.
+      }
       await task.journal.close().catch(() => {})
       throw error
     }
