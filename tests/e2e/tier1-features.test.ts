@@ -1342,16 +1342,17 @@ test('T1-G11-05: historical docs/TEST_REPORT*.md files remain unmodified', async
 })
 
 // ============================================================================
-// G12 (F13): Version 1.0.0-rc.8, Packaging & Rollback Retention (T1-G12-01 .. T1-G12-05)
+// G12 (F13): Version 1.0.0-rc.9, Packaging & Rollback Retention (T1-G12-01 .. T1-G12-05)
 // ============================================================================
 
-test('T1-G12-01: package.json and package-lock.json match 1.0.0-rc.8 and engines.dsh === "^0.3.0-rc.4 || 0.4.0-alpha.1"', async () => {
+test('T1-G12-01: package.json and package-lock.json match 1.0.0-rc.9 and engines.dsh === "^0.3.0-rc.2 || 0.4.0-alpha.1"', async () => {
   const pkg = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package.json'))
   const lock = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package-lock.json'))
-  assert.equal(pkg.version, '1.0.0-rc.8')
-  assert.equal(lock.version, '1.0.0-rc.8')
-  assert.equal(lock.packages?.['']?.version, '1.0.0-rc.8')
-  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.4 || 0.4.0-alpha.1')
+  assert.equal(pkg.version, '1.0.0-rc.9')
+  assert.equal(lock.version, '1.0.0-rc.9')
+  assert.equal(lock.packages?.['']?.version, '1.0.0-rc.9')
+  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.2 || 0.4.0-alpha.1')
+  assert.equal(pkg.engines?.node, '^24.22.1 || >=26.13.1')
 })
 
 test('T1-G12-02: all repository JSON files are valid UTF-8 without BOM', async () => {
@@ -1368,16 +1369,16 @@ test('T1-G12-03: npm run verify:package passes with zero .map/.ts/.cs/src/tests 
   assert.equal(parsed.status, 'passed')
 })
 
-test('T1-G12-04: rc.8 tarball passes verifyTarball and install-smoke probe confirms 1.0.0-rc.8 ready', async () => {
-  const tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz')
+test('T1-G12-04: rc.9 tarball passes verifyTarball and install-smoke probe confirms 1.0.0-rc.9 ready', async () => {
+  const tgz = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.9', 'dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz')
   const verified = await verifyTarball(tgz)
   assert.equal(verified.package, 'dsh-plugin-virtual-desktop')
-  assert.equal(verified.version, '1.0.0-rc.8')
+  assert.equal(verified.version, '1.0.0-rc.9')
 
   const smoke = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'artifacts', 'install-smoke', 'latest.json'))
   assert.equal(smoke.status, 'passed')
-  assert.equal(smoke.version, '1.0.0-rc.8')
-  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.8')
+  assert.equal(smoke.version, '1.0.0-rc.9')
+  assert.equal(smoke.probe?.plugin?.version, '1.0.0-rc.9')
   assert.equal(smoke.probe?.diagnosticChannel, 'ready')
   const actualSha = createHash('sha256').update(await readFile(tgz)).digest('hex')
   assert.equal(smoke.sha256, actualSha)
@@ -1405,4 +1406,15 @@ test('T1-G12-05: rc.7 checksum and rollback in rc.8', async () => {
 
   const rc7InRc8 = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.7.tgz')
   assert.equal(createHash('sha256').update(await readFile(rc7InRc8)).digest('hex'), rc7Hash)
+})
+
+test('T1-G12-05: rc.8 checksum and rollback in rc.9', async () => {
+  const rc8Dir = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.8')
+  const rc8Tgz = join(rc8Dir, 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz')
+  const rc8Sums = await readFile(join(rc8Dir, 'SHA256SUMS'), 'utf8')
+  const rc8Hash = createHash('sha256').update(await readFile(rc8Tgz)).digest('hex')
+  assert.ok(rc8Sums.includes(`${rc8Hash}  dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz`))
+
+  const rc8InRc9 = join(REPO_ROOT, 'artifacts', 'releases', '1.0.0-rc.9', 'rollback', 'dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz')
+  assert.equal(createHash('sha256').update(await readFile(rc8InRc9)).digest('hex'), rc8Hash)
 })

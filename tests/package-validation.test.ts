@@ -47,11 +47,27 @@ test('package manifest declares supported Harness versions without pinning dsh r
   const semver = require('semver') as { satisfies: (v: string, r: string, opts?: { includePrerelease?: boolean }) => boolean }
   const range: string = manifest.engines?.dsh
   assert.equal(typeof range, 'string')
-  for (const supported of ['0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.4.0-alpha.1']) {
+  for (const supported of ['0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5', '0.3.0', '0.4.0-alpha.1']) {
     assert.equal(semver.satisfies(supported, range, { includePrerelease: true }), true, `expected ${range} to accept ${supported}`)
   }
-  for (const unsupported of ['0.2.2-rc.5', '0.3.0-rc.3', '0.4.0-alpha.2', '0.4.0']) {
+  for (const unsupported of ['0.2.2-rc.5', '0.3.0-rc.1', '0.4.0-alpha.2', '0.4.0']) {
     assert.equal(semver.satisfies(unsupported, range, { includePrerelease: true }), false, `expected ${range} to reject ${unsupported}`)
+  }
+  const nodeRange: string = manifest.engines?.node
+  assert.equal(typeof nodeRange, 'string')
+  for (const supportedNode of ['24.22.1', '24.22.3', '26.13.1']) {
+    assert.equal(semver.satisfies(supportedNode, nodeRange), true, `expected engines.node ${nodeRange} to accept ${supportedNode}`)
+  }
+  for (const unsupportedNode of ['24.22.0', '25.0.0']) {
+    assert.equal(semver.satisfies(unsupportedNode, nodeRange), false, `expected engines.node ${nodeRange} to reject ${unsupportedNode}`)
+  }
+  const cordisRange: string = manifest.peerDependencies?.['@deepseek-ai/cordis']
+  assert.equal(typeof cordisRange, 'string')
+  for (const supportedCordis of ['4.2.0', '4.2.1', '4.2.2-alpha.3']) {
+    assert.equal(semver.satisfies(supportedCordis, cordisRange, { includePrerelease: true }), true, `expected cordis ${cordisRange} to accept ${supportedCordis}`)
+  }
+  for (const unsupportedCordis of ['4.1.0', '4.3.0']) {
+    assert.equal(semver.satisfies(unsupportedCordis, cordisRange, { includePrerelease: true }), false, `expected cordis ${cordisRange} to reject ${unsupportedCordis}`)
   }
   const deps = Object.keys(manifest.dependencies ?? {})
   assert.deepEqual(deps.filter(name => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')), [])

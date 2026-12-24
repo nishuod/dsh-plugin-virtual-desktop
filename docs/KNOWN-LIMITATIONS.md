@@ -1,4 +1,4 @@
-# Known Limitations & Security Boundaries (1.0.0-rc.8)
+# Known Limitations & Security Boundaries (1.0.0-rc.9)
 
 This document consolidates intentional security boundaries, opt-in capabilities, platform/UIA caveats, and preview soak regression findings in one place so operators and agents do not need to search through historical test reports.
 
@@ -45,7 +45,7 @@ The read-only preview window (`ChildSessionHost.exe`) is display-only. Unmount c
 - Automated deterministic soak (verified in CI / `npm test`): 20 consecutive `desktop_select_window` switches (`epoch` +20, `0` unexpected drops), 3 injected drop faults (`minimized`, `cloaked`, `hidden` — 100% detected, attributed, and recovered), and 3 full simulated host-restart reconnects (`autoRestoreRate: 1.0`, `3/3` `previewAutoRestored: true`).
 - Live desktop soak on an active Windows user desktop (`--live` / `tests/preview-rc3.live.mjs`) runs separately when no competing Harness PiP session is open.
 
-## 4. Recommended Tool Patterns (1.0.0-rc.8)
+## 4. Recommended Tool Patterns (1.0.0-rc.9)
 
 - **Canonical action tools (`VD-17` / `REQ-6`)**: Use `desktop_execute_action` (unified click/double-click/right/middle/drag/type/key/clear/scroll) and `desktop_click_target` (semantic UIA or `visual-*` targets; accepts `[id=NNNN]` aliases). `desktop_click`, `desktop_type_text`, `desktop_press_key`, `desktop_scroll`, and `desktop_move_mouse` are marked **`[DEPRECATED]`** for one transition release (returning `deprecated: true, replacement: "desktop_execute_action"`), and can be hidden immediately via `includeDeprecatedTools: false`.
 - **Reusable frames on refusal (`VD-01` / `REQ-3`)**: Check `frameReusable: true` and `retryable: true` on `outcome: "refused"` action receipts to retry with the same `frameId` without re-capturing; `delivered` and `unknown` always return `frameReusable: false`.

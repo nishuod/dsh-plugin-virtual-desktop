@@ -1178,12 +1178,13 @@ test('T2-G12-03: assertUtf8NoBom rejects synthetic JSON buffer starting with UTF
   assert.throws(() => assertUtf8NoBom(bomBuf, 'synthetic-bom.json'), /BOM/)
 })
 
-test('T2-G12-04: package.json engines.dsh and @deepseek-ai/dsh-* peerDependencies remain ^0.3.0-rc.4 || 0.4.0-alpha.1', async () => {
+test('T2-G12-04: package.json engines.dsh and @deepseek-ai/dsh-* peerDependencies remain ^0.3.0-rc.2 || 0.4.0-alpha.1', async () => {
   const pkg = await readJsonNoBom<Record<string, any>>(join(REPO_ROOT, 'package.json'))
-  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.4 || 0.4.0-alpha.1')
+  assert.equal(pkg.engines?.dsh, '^0.3.0-rc.2 || 0.4.0-alpha.1')
+  assert.equal(pkg.peerDependencies?.['@deepseek-ai/cordis'], '~4.2.0 || 4.2.2-alpha.3')
   for (const [dep, ver] of Object.entries(pkg.peerDependencies ?? {})) {
     if (dep.startsWith('@deepseek-ai/dsh-')) {
-      assert.equal(ver, '^0.3.0-rc.4 || 0.4.0-alpha.1', `peerDependency ${dep} must stay ^0.3.0-rc.4 || 0.4.0-alpha.1`)
+      assert.equal(ver, '^0.3.0-rc.2 || 0.4.0-alpha.1', `peerDependency ${dep} must stay ^0.3.0-rc.2 || 0.4.0-alpha.1`)
     }
   }
 })

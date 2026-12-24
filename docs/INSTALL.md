@@ -1,24 +1,24 @@
 # Installation
 
-Version `1.0.0-rc.8` targets DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`. Use the tarball and SHA256SUMS from the same build. See [release preparation](RELEASING.md).
+Version `1.0.0-rc.9` targets DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`. Use the tarball and SHA256SUMS from the same build. See [release preparation](RELEASING.md).
 
 ## Prerequisites
 
-Use Windows x64, Node `^24.22.3 || >=26.13.1` and .NET 8 Desktop Runtime x64, with Windows Child Sessions enabled under the machine's policy. Consult [SUPPORTED-PLATFORMS](SUPPORTED-PLATFORMS.md); Windows 10 clean-machine verification remains pending. Production dependencies include CUA Driver, Koffi and Sharp native binaries. Building the plugin also requires .NET 8 SDK; end users install the compiled package.
+Use Windows x64, Node `^24.22.1 || >=26.13.1` and .NET 8 Desktop Runtime x64, with Windows Child Sessions enabled under the machine's policy. Consult [SUPPORTED-PLATFORMS](SUPPORTED-PLATFORMS.md); Windows 10 clean-machine verification remains pending. Production dependencies include CUA Driver, Koffi and Sharp native binaries. Building the plugin also requires .NET 8 SDK; end users install the compiled package.
 
 ## Existing Harness profile
 
 Open Harness once to initialize a fresh desktop profile, then exit using its application menu. Use the CLI shipped with Harness Desktop for its reserved `desktop` profile. The standalone npm CLI manages other profiles, for example `dsh plugin --profile web add <archive.tgz> --ignore-scripts` followed by `dsh web`. Keep the built-in Computer Use provider disabled while this plugin owns desktop execution. Follow the [checksum verification](../README.md#install-and-verify) before installing and replace the example path with your archive location.
 
 ```powershell
-dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz' --ignore-scripts
+dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz' --ignore-scripts
 ```
 
 For an upgrade where the CLI requires removal first:
 
 ```powershell
 dsh plugin --profile desktop remove dsh-plugin-virtual-desktop
-dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.8.tgz' --ignore-scripts
+dsh plugin --profile desktop add 'C:\Downloads\dsh-plugin-virtual-desktop-1.0.0-rc.9.tgz' --ignore-scripts
 ```
 
 The [profile example](examples/desktop-profile/package.json) shows the semver dependency intended for use after registry publication. Historical `.test-dsh-home-*` directories in the development checkout are local test evidence.

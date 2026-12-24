@@ -9,7 +9,7 @@
 | Windows ARM64 / x86 | Unsupported | Structured `unsupported-platform` result |
 | macOS / Linux | Unsupported | Structured `unsupported-platform` result; no fallback executor |
 
-Required: DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`, Node `^24.22.3 || >=26.13.1`, .NET 8 Desktop Runtime x64 and Windows Child Sessions. Building requires the .NET 8 SDK. PiP remains subject to Windows edition and policy support; remote sessions are not a sandbox from the user's files.
+Required: DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`, Node `^24.22.1 || >=26.13.1`, .NET 8 Desktop Runtime x64 and Windows Child Sessions. Building requires the .NET 8 SDK. PiP remains subject to Windows edition and policy support; remote sessions are not a sandbox from the user's files.
 
 ## Backend capability & authorization matrix (REQ-11)
 

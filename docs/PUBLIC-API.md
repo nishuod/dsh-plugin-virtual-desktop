@@ -1,6 +1,6 @@
-# Public API — 1.0.0-rc.8
+# Public API — 1.0.0-rc.9
 
-This release candidate defines the intended v1 API targeting DeepSeek Harness `^0.3.0-rc.4 || 0.4.0-alpha.1`. Generate [tool arguments](PUBLIC-API.schema.json), [response records](PUBLIC-API.responses.schema.json) and [configuration](PUBLIC-API.config.schema.json) with `node scripts/export-public-api.mjs` after building. CI checks schema drift. Tools reject unknown input fields. Application-adapter registration remains internal until the 1.1 SDK release. See [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) for security boundaries and caveats.
+This release candidate defines the intended v1 API targeting DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`. Generate [tool arguments](PUBLIC-API.schema.json), [response records](PUBLIC-API.responses.schema.json) and [configuration](PUBLIC-API.config.schema.json) with `node scripts/export-public-api.mjs` after building. CI checks schema drift. Tools reject unknown input fields. Application-adapter registration remains internal until the 1.1 SDK release. See [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) for security boundaries and caveats.
 
 ## Tools and inputs
 
