@@ -7,9 +7,8 @@ import {tmpdir} from 'node:os'
 import {join,isAbsolute} from 'node:path'
 import sharp from 'sharp'
 import {Context} from '@deepseek-ai/cordis'
-import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {ToolRuntime,type ToolExecution} from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {AttachmentId} from '@deepseek-ai/dsh-attachment'
 import {ToolCallId} from '@deepseek-ai/dsh-llm'
 import {registerNativeTools} from '../src/native-tools.ts'
@@ -17,6 +16,15 @@ import type {VirtualDesktopController} from '../src/controller.ts'
 import {FrameStore} from '../src/frame-store.ts'
 import {DiagnosticJournal} from '../src/diagnostic-export.ts'
 import {redactDiagnostics,redactText,projectToolReceipt} from '../src/redaction.ts'
+
+test('diagnostic copies redact POSIX home directories including spaces', () => {
+  for (const root of ['/home', '/Users']) {
+    const path = `${root}/Fixture User/export.zip`
+    assert.equal(redactText(path), `${root}/[redacted]/export.zip`)
+    assert.equal(redactText(path, 'fold'), '$HOME/export.zip')
+    assert.equal(redactText(path, 'none'), path)
+  }
+})
 
 test('operational projection exempts only file handles and their matching read_image argument, including nested receipts',()=>{
   const filePath='C:\\Users\\FixtureUser\\AppData\\Local\\Temp\\image.jpg'
@@ -42,9 +50,7 @@ test('chat open, screenshot, action and attachment fallback retain readable imag
   const directory=await mkdtemp(join(tmpdir(),'dsh-operational-paths-'))
   const frames=new FrameStore(directory),ctx=new Context()
   t.after(async()=>{await ctx.fiber.dispose();await frames.close();await rm(directory,{recursive:true,force:true})})
-  await ctx.plugin(SystemPrompt,{})
-  await ctx.plugin(ToolRuntime,{})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   const connectionId=randomUUID(),windowId=randomUUID()
   await frames.begin(connectionId)
   const bytes=await sharp({create:{width:32,height:24,channels:3,background:'#8192bb'}}).jpeg().toBuffer()

@@ -2,11 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { ToolRuntime, defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { DshTaskPlanner } from '../src/task-model.ts'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
-import { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/brand'
+import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry'
 import Gateway from '@deepseek-ai/dsh-api-gateway'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -17,12 +18,36 @@ import remote from '../lib/typert.remote-client.js'
 
 async function host() {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   return ctx
 }
+test('task journal publishes records before flush and detaches even if storage is unavailable', async t => {
+  const ctx = await host()
+  t.after(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionStore)
+  const planner = new DshTaskPlanner(ctx)
+  const unpersisted = await planner.journal(randomUUID())
+  await assert.rejects(unpersisted.close(), /未确认写入/)
+  assert.equal(ctx.sessions.list().length, 0)
+
+  const entry = { step: 0, kind: 'start' as const, time: Date.now(), message: 'fixture' }
+  const id = randomUUID()
+  let flushed = false
+  ctx.on('session/flush', async session => {
+    assert.equal(session.id, id)
+    const [record] = await session.readEvents()
+    assert.equal(record.type, 'plugin:dsh-plugin-virtual-desktop/task')
+    assert.deepEqual(record.data, entry)
+    flushed = true
+  })
+  const journal = await planner.journal(id)
+  journal.append(entry)
+  await journal.close()
+  assert.ok(flushed)
+  assert.equal(ctx.sessions.list().length, 0)
+})
+
 test('real Cordis registers and executes the canonical diagnostic tool, then drains its process', async () => {
   const ctx = await host()
   try {
@@ -47,13 +72,13 @@ test('real Cordis registers and executes the canonical diagnostic tool, then dra
     })
     assert.equal(result.value?.nextTool, 'desktop_open_child_session')
     assert.equal(result.value?.desktop.window, null)
-    assert.ok(ctx.tools.schemas().some(tool => tool.name === 'desktop_open_child_session'))
-    assert.ok(ctx.tools.schemas().some(tool => tool.name === 'desktop_select_window'))
+    assert.ok(ctx.tools.getAll().some(tool => tool.name === 'desktop_open_child_session'))
+    assert.ok(ctx.tools.getAll().some(tool => tool.name === 'desktop_select_window'))
     assert.ok(result.content.some(block => block.type === 'text' && block.text.includes('diagnostic-only')))
     await fiber.dispose()
     assert.equal(ctx.get('virtualDesktop'), undefined)
     assert.equal(ctx.computerUse.providerName, undefined)
-    assert.ok(!ctx.tools.schemas().some(tool => tool.name === 'desktop_get_diagnostics'))
+    assert.ok(!ctx.tools.getAll().some(tool => tool.name === 'desktop_get_diagnostics'))
     assert.throws(() => process.kill(pid, 0))
   } finally { await ctx.fiber.dispose() }
 })
@@ -69,7 +94,7 @@ test('missing required service stays pending without spawning a worker', async (
 test('another provider is refused without removing its registration', async () => {
   const ctx = await host()
   try {
-    ctx.computerUse.register(ComputerUseProviderName('existing-provider'))
+    ctx.computerUse.register('existing-provider' as ComputerUseProviderName)
     const fiber = ctx.plugin(plugin, { workerTimeoutMs: 5000 })
     await assert.rejects(Promise.resolve(fiber), /already registered/)
     await fiber.dispose()
@@ -87,7 +112,7 @@ test('tool registration failure rolls back an already-started worker and provide
     if (state?.workerPid) assert.throws(() => process.kill(state.workerPid!, 0))
     await fiber.dispose()
     assert.equal(ctx.computerUse.providerName, undefined)
-    assert.equal(ctx.tools.schemas().filter(tool => tool.name === 'desktop_get_diagnostics').length, 1)
+    assert.equal(ctx.tools.getAll().filter(tool => tool.name === 'desktop_get_diagnostics').length, 1)
   } finally { await ctx.fiber.dispose() }
 })
 test('generated strict Gateway and Client codecs agree; malformed args are rejected', async () => {

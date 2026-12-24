@@ -13,9 +13,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import { CuaDriver } from '@trycua/cua-driver'
 import koffi from 'koffi'
 import sharp from 'sharp'
@@ -423,9 +421,7 @@ process.env.LOCALAPPDATA = localAppDataSandbox
 
 async function createHost() {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   const agent = {
     session: { requestHeader: () => undefined },

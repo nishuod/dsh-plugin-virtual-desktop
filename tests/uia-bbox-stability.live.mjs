@@ -7,10 +7,8 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import koffi from 'koffi'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { decodeChildAssociation } from '../scripts/eval-contract.mjs'
 
@@ -71,9 +69,7 @@ function clickArguments(frame,action) {
   return {operationId:randomUUID(),frameId:frame.id,epoch:frame.epoch,action:{type:'click',...action}}
 }
 try {
-  await ctx.plugin(SystemPrompt,{})
-  await ctx.plugin(ToolRuntime,{})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   // Each fixed fixture operation receives one test approval. No model request is sent.
   ctx.provide('approval',{request:async()=> 'allowed-once'})

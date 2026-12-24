@@ -1012,7 +1012,7 @@ test('Live Win32 FFI: WindowsIdentity DWMWA_CLOAKED and WindowsBackgroundInput.t
     await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
   })
 
-  const waitState = async <T extends { pid: number; mainHwnd: number; childPanelInputX: number; childPanelInputY: number; childPanelText: string }>(
+  const waitState = async <T extends { pid: number; mainHwnd: number; secondWindowOpen: boolean; childPanelInputX: number; childPanelInputY: number; childPanelText: string }>(
     pred: (s: T) => boolean,
   ): Promise<T> => {
     const deadline = Date.now() + 8000
@@ -1026,7 +1026,7 @@ test('Live Win32 FFI: WindowsIdentity DWMWA_CLOAKED and WindowsBackgroundInput.t
     throw new Error('fixture state timeout')
   }
 
-  const state = await waitState(s => s.mainHwnd > 0 && s.childPanelInputX > 0)
+  const state = await waitState(s => s.mainHwnd > 0 && s.secondWindowOpen && s.childPanelInputX > 0)
   const mainId = String(state.mainHwnd)
   const identity = new WindowsIdentity()
   const shellInfo = identity.windowShellInfo(mainId, state.pid)
@@ -1035,7 +1035,8 @@ test('Live Win32 FFI: WindowsIdentity DWMWA_CLOAKED and WindowsBackgroundInput.t
   assert.ok(visible.some(w => w.windowId === BigInt(mainId)), 'visible fixture window must not be filtered by DWMWA_CLOAKED')
 
   const input = new WindowsBackgroundInput(undefined, 'family')
-  // Focus the real childPanel edit control via background click, then deliver real Unicode WM_CHAR via typeText
+  // Activate main window so GetGUIThreadInfo has focus (matching tests/window-family.test.ts), then click childPanel edit and send Unicode WM_CHAR
+  identity.activateWindow(mainId, state.pid)
   input.click(mainId, state.pid, state.childPanelInputX, state.childPanelInputY, 'left', 1)
   const sent = input.typeText(mainId, state.pid, { x: state.childPanelInputX, y: state.childPanelInputY }, 'Hi中文!')
   assert.equal(sent, true)

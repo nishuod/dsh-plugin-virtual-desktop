@@ -354,7 +354,7 @@ export function NativePanel({ctx}:{ctx:Context}){
             : !canShowPreview
               ? '请先连接 Windows 子会话（连接后无需等待绑定窗口即可打开预览）'
               : nativePreview
-                ? '预览未打开（可点左侧按钮、右下角快捷按钮，或按 Alt+Shift+P）'
+                ? '预览未打开（可点左侧按钮、右下角快捷按钮，桌面版也可按 Alt+Shift+P）'
                 : previewCheck
                   ? '暂无法核验预览窗口状态'
                   : '正在核验预览窗口状态'}</span>

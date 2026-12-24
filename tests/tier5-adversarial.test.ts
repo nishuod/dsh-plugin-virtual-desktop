@@ -5,9 +5,8 @@ import test from 'node:test'
 import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import {
   GA_ROOT,
   GA_ROOTOWNER,
@@ -472,9 +471,7 @@ test('T5-G5..G7: replaceText coordinate sanitization & width===2 boundary, chain
 test('T5-G8 & diagnostics redaction: [id=visual-0] enforces vision model check while exportDiagnostics masks usernames under redactionMode="none"', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   ctx.provide('approval', { config: { policy: 'never' }, overrideOf: () => undefined, request: async () => 'allowed-once' } as any)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'danger-full-access' }) } as any)
   ctx.provide('permissionPresets', { current: () => 'danger-full-access' } as any)
@@ -1089,9 +1086,7 @@ test('T5-R6: redactionMode="none" downgraded to "mask" in non-danger-full-access
 
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   ctx.provide('approval', { config: { policy: 'ask' }, overrideOf: () => undefined, request: async () => 'allowed-once' } as any)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write' }) } as any)
   ctx.provide('permissionPresets', { current: () => 'workspace-write' } as any)

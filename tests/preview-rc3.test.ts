@@ -8,9 +8,8 @@ import sharp from 'sharp'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime, type ToolExecution } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { ChildSessionClient } from '../src/child-session-client.ts'
 import { VirtualDesktopController } from '../src/controller.ts'
 import { DesktopTasks } from '../src/desktop-tasks.ts'
@@ -23,9 +22,7 @@ import type { DiagnosticWorker } from '../src/worker-client.ts'
 async function createRc3Host(t: TestContext, historyDir: string, previewState: { visible: boolean; unavailable: boolean; showCalls: boolean[] }) {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
 
   const agent = {
     session: { requestHeader: () => undefined },

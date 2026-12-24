@@ -7,6 +7,6 @@
     }
   },
   "dependencies": {
-    "dsh-plugin-virtual-desktop": "^1.0.0-rc.8"
+    "dsh-plugin-virtual-desktop": "^1.0.0-rc.9"
   }
 }

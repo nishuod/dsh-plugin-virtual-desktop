@@ -4,9 +4,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../../scripts/tool-host.mjs'
 import { ActionEffect } from '@trycua/cua-driver'
 import { WindowsBackgroundInput } from '../../src/background-input.ts'
 import type { DesktopWindow } from '../../src/native-contract.ts'
@@ -459,14 +457,12 @@ test('T3-15: F4 + F11/F12 (full tool sequence responses validate against PUBLIC-
   assert.deepEqual(validateAgainstJsonSchema(reset.parsed, respDoc.definitions.ChildSessionReset, respDoc), [])
 })
 
-test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.8 build identity and idle reset)', async (t) => {
-  // @ts-ignore built bundle validated for rc.8
+test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.9 build identity and idle reset)', async (t) => {
+  // @ts-ignore built bundle validated for rc.9
   const plugin = await import('../../lib/index.js')
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   const ComputerUseRegistry = (await import('@deepseek-ai/dsh-computer-use')).default
   await ctx.plugin(ComputerUseRegistry)
   await ctx.plugin(plugin, { workerTimeoutMs: 5000 })
@@ -476,7 +472,7 @@ test('T3-16: F9 + F13 (built plugin mounts in Cordis reporting 1.0.0-rc.8 build 
     signal: AbortSignal.timeout(10_000),
   })
   const diag = JSON.parse((diagRes[0].result.content as any[]).find(b => b.type === 'text')!.text!)
-  assert.equal(diag.plugin?.version, '1.0.0-rc.8')
+  assert.equal(diag.plugin?.version, '1.0.0-rc.9')
   assert.match(diag.plugin?.buildHash ?? '', /^[0-9a-f]{12}$/)
   assert.ok(Number.isFinite(Date.parse(diag.plugin?.builtAt)))
 

@@ -8,8 +8,10 @@ export function redactText(value: string, mode: RedactionMode = 'mask'): string 
   let out = value
   if (mode === 'mask') {
     out = out.replace(/([A-Za-z]:[\\/]Users[\\/])([^\\/"'\r\n]+)/gi, '$1[redacted]')
+    out = out.replace(/(\/(?:home|Users)\/)[^/"'\r\n]+/g, '$1[redacted]')
   } else if (mode === 'fold') {
     out = out.replace(/[A-Za-z]:[\\/]Users[\\/][^\\/"'\r\n]+/gi, '%USERPROFILE%')
+    out = out.replace(/\/(?:home|Users)\/[^/"'\r\n]+/g, '$HOME')
   }
   // Credentials and secrets are ALWAYS masked in every mode, including fold and none.
   return out

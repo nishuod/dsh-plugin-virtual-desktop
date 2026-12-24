@@ -73,10 +73,11 @@ export class DesktopTasks {
       throw new Error('请在窗口授权中明确允许前台输入')
     }
     const id = randomUUID()
+    const journal = await this.planner.journal(id)
     const deadlineAt = Date.now() + request.timeoutSeconds * 1000
     const task: Task = {
       request, backend: runtime.backend, epoch: runtime.epoch, revision: 0, frame: null, explanation: '',
-      memory: new LoopMemory(), journal: this.planner.journal(id),
+      memory: new LoopMemory(), journal,
       state: {
         id, active: true, status: 'observing', goal: request.goal, acceptance: request.acceptance,
         windowTitle: runtime.window.title, provider: request.route.provider, model: request.route.model,
@@ -84,15 +85,31 @@ export class DesktopTasks {
       },
     }
     try {
+      // Journal creation can yield to another start, a disconnect or a shutdown.
+      const latest = await this.runtime.status(signal)
+      signal.throwIfAborted()
+      this.assertIdle()
+      if (latest.status !== 'enabled' || latest.epoch !== runtime.epoch || latest.window?.id !== request.windowId
+        || latest.connectionId !== runtime.connectionId || latest.backend !== runtime.backend
+        || (request.delivery === 'foreground' && !latest.foregroundAllowed)) {
+        throw new Error('请重新选择并授权任务窗口')
+      }
       this.note(task, 'start', `任务已绑定 ${runtime.window.title}，最多 ${request.maxSteps} 步，时限 ${request.timeoutSeconds} 秒。`)
     } catch (error) {
+      // Harness has already created persistent storage. Record the rejection
+      // without saving the request, window title or raw backend error.
+      try {
+        this.note(task, 'error', '启动检查未通过，任务未执行。')
+      } catch {
+        // Preserve the original startup error even if the journal is unavailable.
+      }
       await task.journal.close().catch(() => {})
       throw error
     }
     this.current = task
     task.timer = setTimeout(() => {
       if (task.state.active) void this.interrupt(task, 'expire').catch(() => {})
-    }, request.timeoutSeconds * 1000).unref()
+    }, Math.max(0, deadlineAt - Date.now())).unref()
     this.launch(task)
     return this.snapshot()!
   }

@@ -7,9 +7,7 @@ import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import { ToolRuntime } from '@deepseek-ai/dsh-tools'
+import { mountToolHost } from '../scripts/tool-host.mjs'
 import { build } from 'esbuild'
 import { createBuildIdentity } from '../scripts/build-identity.mjs'
 
@@ -56,9 +54,7 @@ test('actual diagnostics, application projection and JSONL header use the frozen
       const plugin = await import(pathToFileURL(join(outdir, 'index.js')).href)
       const ctx = new Context()
       try {
-        await ctx.plugin(SystemPrompt, {})
-        await ctx.plugin(ToolRuntime, {})
-        await ctx.plugin(NativeToolExecutor)
+        await mountToolHost(ctx)
         await ctx.plugin(ComputerUseRegistry)
         await ctx.plugin(plugin, {})
         // Exercise the registered application tool's response projection without launching a desktop.

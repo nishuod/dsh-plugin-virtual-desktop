@@ -1,5 +1,12 @@
 # 更新记录
 
+## 1.0.0-rc.9 — 2026-12-24（未发布候选版）
+
+- 升级至 DeepSeek Harness `^0.3.0-rc.2 || 0.4.0-alpha.1`（覆盖 `0.3.0-rc.2` 至 `0.3.0-rc.5`、`0.3.x` 与 `0.4.0-alpha.1`）、`@deepseek-ai/cordis` `~4.2.0 || 4.2.2-alpha.3`、Node.js `^24.22.1 || >=26.13.1` 与 React 19，开发依赖锁定 Harness `0.3.0-rc.5`。操作 `desktop` 配置时使用桌面版自带 CLI。
+- 迁移原生工具注册（`@deepseek-ai/dsh-tool-registry-native` + `ctx.tools.getAll()`）、Computer Use 提供者类型（`@deepseek-ai/dsh-computer-use/types`）与异步任务会话存储（`@deepseek-ai/dsh-session-store` / `sessionData.create()`）；异步创建会话后重新核验窗口授权，拒绝启动时在已分配会话写入通用失败记录并在结束时刷新释放。
+- 将画中画默认快捷键（`Alt+Shift+V` / `Alt+Shift+P`）限定于 Harness Desktop，避免 Harness Web 注册阶段拒绝绑定导致面板加载失败；非 Windows x64 环境中原生执行器明确拒绝启动并支持初始化前关闭；诊断显示路径增加 Linux/macOS 用户目录脱敏。
+- 版本号递增至 `1.0.0-rc.9`（保持全部既有 PiP / 窗口族 / 隐私安全边界与 27 项工具契约零破坏），同步更新文档、Schema 与 Golden 快照；保留既有 `1.0.0-rc.8` 归档及其 `rollback/` 回退链和全部历史 `docs/TEST_REPORT*.md` 结论未修改。
+
 ## 1.0.0-rc.8 — 2026-12-02（未发布候选版）
 
 - **P0 · 子会话现代应用文字输入通道（Chromium/Edge/Electron/WinUI3 等非 Win32 `Edit`）**：

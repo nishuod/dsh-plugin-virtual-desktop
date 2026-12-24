@@ -1,8 +1,6 @@
 import {writeFile,readFile} from 'node:fs/promises'
 import {Context} from '@deepseek-ai/cordis'
-import {SystemPrompt} from '@deepseek-ai/dsh-system-prompt'
-import {ToolRuntime} from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountToolHost } from './tool-host.mjs'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import * as plugin from '../lib/index.js'
 import { z } from 'zod'
@@ -145,12 +143,13 @@ async function writeOrCheck(filename, data) {
 }
 const ctx=new Context()
 try{
-  await ctx.plugin(SystemPrompt,{})
-  await ctx.plugin(ToolRuntime,{})
-  await ctx.plugin(NativeToolExecutor)
+  await mountToolHost(ctx)
   await ctx.plugin(ComputerUseRegistry)
   await ctx.plugin(plugin,{})
-  const schemas=ctx.tools.schemas().filter(tool=>tool.name.startsWith('desktop_')).sort((a,b)=>a.name.localeCompare(b.name))
+  const schemas = ctx.tools.getAll()
+    .filter(tool => tool.name.startsWith('desktop_'))
+    .map(({ name, description, parameters }) => ({ name, description, parameters }))
+    .sort((a, b) => a.name.localeCompare(b.name))
   await writeOrCheck('PUBLIC-API.schema.json',schemas)
   await writeOrCheck('PUBLIC-API.responses.schema.json',responseSchemas)
   await writeOrCheck('PUBLIC-API.config.schema.json',configSchema)
